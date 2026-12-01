@@ -4,7 +4,7 @@ Satu-satunya file status kerja. Diperbarui di setiap tahap (lewat patch docs yan
 
 ## Cap pembaruan
 
-**Pembaruan terakhir:** tahap R5 (isu laten kecil), 2026-11-26, patch terakhir r5-0004
+**Pembaruan terakhir:** tahap A/B (audit roadmap), 2026-11-29, patch terakhir ab-0002
 
 ## Cara memakai file ini
 
@@ -46,7 +46,7 @@ Kecuali saya minta eksplisit: jangan ubah aturan permainan, sistem giliran, Comb
 
 Sudah diterapkan di ZIP terbaru: patch 0001-0011, h6-0001/0002, h7-0001/0002, h7fix-0001..0006, s1-0001..0003, a1-0001..0004, h8-0001/0002, r3-0001/0002, r3fix-0001, s8-0001/0002, s9-0001/0002, s2-0001/0002, d1-0001/0002.
 
-Dikirim dan MENUNGGU VERIFIKASI SAYA (sunting baris ini bila sudah diterapkan): s3-0001/0002/0003 (konstanta Room/game satu definisi di backend + penjaga drift frontend; s3-0003 menyelaraskan status S2 dan D1 di HANDOFF.md), r1-0001/0002 (penjaga import tak terpakai, suite `tools:imports`; dipasang SETELAH s3-0001 karena ikut memeriksa backend), r2-0001/0002 (`useSocket` hanya berlangganan `token`, suite `frontend:store-selectors`; dipasang SETELAH r1), r4-0001/0002 (`ioredis` dan `martil: file:..` dihapus, `engines.node` 22.x, suite `tools:deps`; mengubah `package.json` dan kedua lockfile), s4-0001/0002 (dua salinan `currentTurn` dijaga konsisten, suite `frontend:store-invariants`; S4 baru sebagian), s5-0001/0002 (`LobbyPage` dipecah jadi `HomeView` dan `RoomView`, suite `frontend:lobby-views`; mengubah tiga tes lama, lihat Temuan terbuka), s6-0001/0002 (semua SQL Room/Set/Game pindah ke `db/roomStore.js`, suite `backend:room-store`), s6-0003 sampai 0006 (timer dan alur game pindah ke `socket/gameFlow.js`, bentuk payload keluar ke `socket/outgoing.js`, SQL users ke `db/userStore.js`; suite `backend:game-flow`, `backend:outgoing`, `backend:auth-routes`), s7-0001 sampai 0003 (`join_room` tidak lagi menyiarkan pandangan pendatang ke seluruh Room, listener `player_joined` yang mati dihapus; suites `backend:join-events` dan `tools:events`; mengubah satu baris tes lama, lihat Temuan terbuka), r5-0001 sampai 0004 (`/me` dan register serentak di `auth/routes.js`, logout melepas kursi Room, tes properti engine; suite `backend:engine-invariants` dan `frontend:logout-room`; mengubah dua tes lama, lihat Temuan terbuka).
+Dikirim dan MENUNGGU VERIFIKASI SAYA (sunting baris ini bila sudah diterapkan): s3-0001/0002/0003 (konstanta Room/game satu definisi di backend + penjaga drift frontend; s3-0003 menyelaraskan status S2 dan D1 di HANDOFF.md), r1-0001/0002 (penjaga import tak terpakai, suite `tools:imports`; dipasang SETELAH s3-0001 karena ikut memeriksa backend), r2-0001/0002 (`useSocket` hanya berlangganan `token`, suite `frontend:store-selectors`; dipasang SETELAH r1), r4-0001/0002 (`ioredis` dan `martil: file:..` dihapus, `engines.node` 22.x, suite `tools:deps`; mengubah `package.json` dan kedua lockfile), s4-0001/0002 (dua salinan `currentTurn` dijaga konsisten, suite `frontend:store-invariants`; S4 baru sebagian), s5-0001/0002 (`LobbyPage` dipecah jadi `HomeView` dan `RoomView`, suite `frontend:lobby-views`; mengubah tiga tes lama, lihat Temuan terbuka), s6-0001/0002 (semua SQL Room/Set/Game pindah ke `db/roomStore.js`, suite `backend:room-store`), s6-0003 sampai 0006 (timer dan alur game pindah ke `socket/gameFlow.js`, bentuk payload keluar ke `socket/outgoing.js`, SQL users ke `db/userStore.js`; suite `backend:game-flow`, `backend:outgoing`, `backend:auth-routes`), s7-0001 sampai 0003 (`join_room` tidak lagi menyiarkan pandangan pendatang ke seluruh Room, listener `player_joined` yang mati dihapus; suites `backend:join-events` dan `tools:events`; mengubah satu baris tes lama, lihat Temuan terbuka), r5-0001 sampai 0004 (`/me` dan register serentak di `auth/routes.js`, logout melepas kursi Room, tes properti engine; suite `backend:engine-invariants` dan `frontend:logout-room`; mengubah dua tes lama, lihat Temuan terbuka), ab-0001/0002 (komentar basi di `GamePage.jsx` diperbaiki dan audit Roadmap A/B; tanpa perubahan perilaku dan tanpa tes baru).
 
 | Item | Status |
 |---|---|
@@ -76,8 +76,8 @@ Spesifikasi lengkap ada di [README.md](README.md#-keterbatasan-dan-rencana). Sta
 
 | Item | Status |
 |---|---|
-| A posisi kursi berlawanan arah jarum jam | SELESAI |
-| B profil pemain | SEBAGIAN: nama asli tampil. Belum: avatar, level, info profil, username unik case-insensitive |
+| A posisi kursi berlawanan arah jarum jam | SELESAI (diaudit ulang: `game-ui` dan render `combo-ui` mencakup semua sudut pandang pada contoh README dan pemasangan `data-seat` di `GamePage`) |
+| B profil pemain | SEBAGIAN: nama asli, daftar putih field publik, dan ID internal yang independen dari username sudah ada dan teruji (`backend/tests/profiles.sim.js`, 16 tes). Belum: avatar, level, info profil, username unik case-insensitive (arah sudah diputuskan; penanganan akun lama menunggu saya) |
 | C wallet virtual (saldo awal 20.000; saldo berubah HANYA setelah set selesai) | belum |
 | D validasi saldo Room di backend | belum |
 | E arsitektur Wallet modular, terpisah dari Game Engine, idempoten | belum |
@@ -135,11 +135,14 @@ Sudah dilaporkan, BELUM dikerjakan; tunggu keputusan saya:
 - R5 (logout): sebelumnya logout dari Homepage hanya memutus koneksi, sehingga kursi Room tertahan sebagai pemain terputus sampai sweeper menutupnya. `LobbyPage.doLogout` kini mengirim `leave_room` lebih dulu lewat `leaveRoomBeforeLogout` (`frontend/src/utils/logout.js`), sebelum `logout()` menghapus token. Tombol logout di `ConnectionOverlay` tidak berubah (saat itu tidak ada koneksi untuk mengirim). Mengubah dua tes lama, hanya menambah cakupan: `frontend/tests/lobby-ui/render.mjs` dan `kick-ui/render.mjs` (daftar build memuat `utils/logout.js`). Belum teruji di browser: apakah pesan `leave_room` selalu sampai sebelum koneksi ditutup.
 - R5 (cabang `!next` engine): engine tidak diubah (area terlarang). `backend/tests/engine-invariants.sim.js` membuktikan lewat 300 game acak ber-seed (22.329 langkah, 3.468 rally berakhir) bahwa di game nyata giliran selalu jatuh ke pemain yang belum pass, pemain aktif berikutnya selalu ada, paling banyak n-2 pemain pass sekaligus, dan cabang `!next` di `processPlay` tidak pernah terambil; perilaku cabang itu dikunci lewat state buatan tangan. Catatan: `_nextActive` mengembalikan null bila `currentTurn` bukan pemain di `playerIds`, dan `processSkip` lalu menulis `currentTurn: null`; tidak terjangkau karena `currentTurn` selalu pemain yang duduk, tetapi tidak ada pemeriksaan yang menjaganya.
 - R5 (`emitPrivateStates` O(n)) tidak dikerjakan: fungsi itu menelusuri semua socket di `io.sockets.sockets` per emisi (biaya sebanding jumlah koneksi, bukan jumlah pemain Room). Perbaikannya memakai `io.sockets.adapter.rooms` milik Socket.IO asli, yang tidak ada di sandbox maupun di `FakeIO`, jadi tidak bisa kuverifikasi. Kandidat fase sebelum online, bersama pengujian dengan Socket.IO asli.
+- Roadmap A/B diaudit ulang. A benar-benar selesai: `seatSides` dan `orderOpponents` diuji untuk keempat sudut pandang pada contoh README, urutan bergabung (bukan urutan ID), dan jumlah lawan 0-3, dan render `combo-ui` memeriksa `data-seat` di `GamePage` asli. Satu komentar basi ("kiri → atas → kanan") di `GamePage.jsx` diperbaiki menjadi "kanan → atas → kiri" (komentar saja; hasil kompilasi esbuild identik).
+- UI Game menampilkan level, koin, dan warna dari `getProfile()` (`frontend/src/utils/profile.js`): data DUMMY turunan hash ID, bukan data nyata dan bukan saldo. Komponen UI hanya membaca `{ name, level, coins, tint }`, jadi cukup isi `getProfile()` yang diganti saat B (level, avatar) dan C-E (koin) dikerjakan.
+- Sisa Roadmap B (avatar, level, info profil) butuh keputusan desain yang belum ada: sumber level (rumus dari game yang dimainkan atau ditetapkan), avatar (pilihan preset atau unggah), kolom baru di `users` lewat `MIGRATIONS`, dan perluasan daftar putih field publik (`_profilesOf` di `roomManager.js` dan tes daftar putih di `profiles.sim.js`). Username case-insensitive: arah sudah diputuskan; yang menunggu hanya nasib akun lama yang namanya cuma beda huruf besar/kecil.
 - `roomStore.insertGame` tidak memakai transaksi (sama seperti sebelum S6): bila `INSERT` ke `game_scores` gagal di tengah, baris `games` dan skor yang sudah masuk tertinggal. Dilaporkan, tidak diubah; tidak ada tes yang mengunci perilaku itu.
 
 ## Baseline tes
 
-Satu perintah dari root: `npm test`. Angka yang diharapkan setelah r5:
+Satu perintah dari root: `npm test`. Angka yang diharapkan setelah r5 dan ab (tidak ada tes baru):
 
 - Sandbox: 41 suite, 40 PASS + 1 SKIP (`backend:jest`), 598 tes terhitung.
 - Komputer saya (dengan `npm install` dan bash): tanpa SKIP; `backend:config-jwt` 21 (satu tes round trip `jsonwebtoken` asli ikut jalan) dan Jest 3, jadi sekitar 602.
@@ -152,4 +155,4 @@ Per suite. Backend: reconnect 16, room-navigation 17, kick 23, combo (lulus, tan
 
 Mulai dengan: (1) baca `HANDOFF.md`, `README.md`, dan kode di ZIP, (2) jalankan `npm test` dan cocokkan dengan Baseline tes, (3) usulkan item berikutnya dengan audit read-only singkat dan tunggu persetujuan saya sebelum mengubah kode.
 
-Kandidat tanpa keputusan aturan: S3b (frontend memakai modul konstanta bersama), username case-insensitive (butuh keputusan data lama). Wallet (C-E) menunggu keputusan peringkat seri dan set yang tidak selesai: jangan diasumsikan, tanyakan.
+Tidak ada lagi item roadmap yang bisa dikerjakan tanpa keputusan. Menunggu keputusan saya (jangan diasumsikan, tanyakan): (a) username case-insensitive: nasib akun lama yang namanya hanya beda huruf besar/kecil; (b) peringkat seri dan set yang tidak selesai, yang menahan Wallet (C-E); (c) avatar, level, dan info profil (sisa B). S3b tetap opsi (b): tidak dikerjakan.

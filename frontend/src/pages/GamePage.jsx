@@ -145,7 +145,7 @@ export default function GamePage() {
   const gameNumber = gameState.gameNumber
   const connectedOf = Object.fromEntries((roomInfo?.players || []).map(p => [p.id, p.connected !== false]))
 
-  // Susunan kursi: lawan diurutkan menurut urutan giliran setelah pemain utama (kiri → atas → kanan).
+  // Susunan kursi: lawan diurutkan menurut urutan giliran setelah pemain utama (kanan → atas → kiri, berlawanan arah jarum jam).
   const opponents = orderOpponents(gameState.opponents || [], (roomInfo?.players || []).map(p => p.id), user?.id)
   const sides     = seatSides(opponents.length)
   const ringPct   = turnRingPct(timeLeft)
