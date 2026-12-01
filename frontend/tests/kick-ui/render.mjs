@@ -59,7 +59,7 @@ const build = (rel, dest) => {
   code = code.replace(/from\s+(['"])([^'"]+)\1/g, (m, q, spec) => `from '${map('../')(spec)}'`).replace(/import\.meta\.env\.\w+/g, 'undefined')
   fs.writeFileSync(path.join(OUT, dest), code)
 }
-for (const f of ['store/gameStore.js', 'utils/kick.js', 'utils/profile.js', 'components/Modal.jsx', 'components/lobbyStyles.js', 'components/HomeView.jsx', 'components/RoomView.jsx', 'pages/ResultPage.jsx', 'pages/LobbyPage.jsx']) build(f, f.replace(/\.jsx?$/, '.mjs'))
+for (const f of ['store/gameStore.js', 'utils/kick.js', 'utils/profile.js', 'utils/logout.js', 'components/Modal.jsx', 'components/lobbyStyles.js', 'components/HomeView.jsx', 'components/RoomView.jsx', 'pages/ResultPage.jsx', 'pages/LobbyPage.jsx']) build(f, f.replace(/\.jsx?$/, '.mjs'))
 const url = (f) => pathToFileURL(path.join(OUT, f)).href
 const { useGameStore: store } = await import(url('store/gameStore.mjs'))
 const ResultPage = (await import(url('pages/ResultPage.mjs'))).default

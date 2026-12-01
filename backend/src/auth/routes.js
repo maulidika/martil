@@ -28,7 +28,13 @@ router.post('/register', async (req, res) => {
     const hash = await bcrypt.hash(password, 10);
     const id   = uuidv4();
 
-    users.insertUser(id, username, email, hash);
+    try {
+      users.insertUser(id, username, email, hash);
+    } catch (e) {
+      // Two registrations for the same name that overlap while one awaits bcrypt both pass the check above; the loser hits UNIQUE.
+      if (/UNIQUE.*\busers\.username\b/i.test(String(e?.message))) return res.status(409).json({ error: 'USERNAME_TAKEN' });
+      throw e;
+    }
 
     const token = signToken({ id, username });
     res.status(201).json({ token, user: { id, username } });
@@ -61,16 +67,24 @@ router.post('/login', async (req, res) => {
 
 // GET /api/auth/me  (verify token)
 router.get('/me', (req, res) => {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith('Bearer ')) return res.status(401).json({ error: 'NO_TOKEN' });
+  let payload;
   try {
-    const auth = req.headers.authorization;
-    if (!auth?.startsWith('Bearer ')) return res.status(401).json({ error: 'NO_TOKEN' });
     const { verifyToken } = require('./jwt');
-    const payload = verifyToken(auth.slice(7));
+    payload = verifyToken(auth.slice(7));
+  } catch {
+    return res.status(401).json({ error: 'INVALID_TOKEN' });
+  }
+  if (typeof payload?.id !== 'string') return res.status(401).json({ error: 'INVALID_TOKEN' });
+  // A database failure is not a bad token: report it as a server error.
+  try {
     const user = users.findUserById(payload.id);
     if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
     res.json({ user });
-  } catch {
-    res.status(401).json({ error: 'INVALID_TOKEN' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'INTERNAL_ERROR' });
   }
 });
 

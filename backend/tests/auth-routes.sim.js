@@ -96,6 +96,17 @@ test('register: kegagalan di dalam (hash) -> 500 INTERNAL_ERROR dan tidak ada ba
   failHash = true;
   try { const res = await register(); assert.equal(res.statusCode, 500); assert.deepEqual(res.body, { error: 'INTERNAL_ERROR' }); assert.equal(rows().length, 0); } finally { failHash = false; }
 });
+test('register: dua pendaftaran bersamaan dengan username sama: satu 201, satu 409 (bukan 500)', async () => {
+  const [a, b] = await Promise.all([register('alice', 'secret1'), register('alice', 'secret2')]);
+  assert.deepEqual([a.statusCode, b.statusCode].sort(), [201, 409]);
+  assert.deepEqual((a.statusCode === 409 ? a : b).body, { error: 'USERNAME_TAKEN' });
+  assert.equal(rows().length, 1);
+  assert.equal(memdb.takeErrors().length, 1, 'penolakan UNIQUE dicatat perekam error SQL, lalu dipetakan ke 409');
+});
+test('register: kegagalan INSERT lain (bukan username kembar) tetap 500 INTERNAL_ERROR', async () => {
+  const orig = users.insertUser; users.insertUser = () => { throw new Error('disk I/O error'); };
+  try { const res = await register(); assert.equal(res.statusCode, 500); assert.deepEqual(res.body, { error: 'INTERNAL_ERROR' }); } finally { users.insertUser = orig; }
+});
 test('register: username peka huruf besar/kecil: Bob dan bob dua akun (perilaku saat ini; keputusan case-insensitive masih menunggu)', async () => {
   assert.equal((await register('Bob')).statusCode, 201); assert.equal((await register('bob')).statusCode, 201); assert.equal(rows().length, 2);
 });
@@ -128,6 +139,20 @@ test('me: tanpa header Bearer -> 401 NO_TOKEN; token rusak -> 401 INVALID_TOKEN;
   res = await call('GET /me', { headers: { authorization: 'Basic abc' } }); assert.deepEqual(res.body, { error: 'NO_TOKEN' });
   res = await call('GET /me', { headers: { authorization: 'Bearer garbage' } }); assert.equal(res.statusCode, 401); assert.deepEqual(res.body, { error: 'INVALID_TOKEN' });
   res = await call('GET /me', { headers: { authorization: 'Bearer T:{"id":"ghost","username":"x"}' } }); assert.equal(res.statusCode, 404); assert.deepEqual(res.body, { error: 'USER_NOT_FOUND' });
+});
+
+test('me: kegagalan database saat mencari user -> 500 INTERNAL_ERROR (bukan 401 INVALID_TOKEN)', async () => {
+  const orig = users.findUserById; users.findUserById = () => { throw new Error('database is locked'); };
+  try {
+    const res = await call('GET /me', { headers: { authorization: 'Bearer T:{"id":"uid-1","username":"alice"}' } });
+    assert.equal(res.statusCode, 500); assert.deepEqual(res.body, { error: 'INTERNAL_ERROR' });
+  } finally { users.findUserById = orig; }
+});
+test('me: token yang lolos verifikasi tetapi tanpa id -> 401 INVALID_TOKEN (bukan galat SQL)', async () => {
+  for (const claims of ['{"username":"x"}', '{"id":42}', 'null', '"just-a-string"']) {
+    const res = await call('GET /me', { headers: { authorization: `Bearer T:${claims}` } });
+    assert.equal(res.statusCode, 401, claims); assert.deepEqual(res.body, { error: 'INVALID_TOKEN' }, claims);
+  }
 });
 
 (async () => {

@@ -8,6 +8,7 @@ import RoomView from '../components/RoomView'
 import { C, s } from '../components/lobbyStyles'
 import { kickConfirmText } from '../utils/kick'
 import { playerName } from '../utils/profile'
+import { leaveRoomBeforeLogout } from '../utils/logout'
 
 // Games per set offered when creating a Room. Must stay in sync with ALLOWED_MAX_GAMES in backend/src/rooms/roomManager.js.
 const MAX_GAMES_OPTIONS = [3, 4, 5]
@@ -98,6 +99,7 @@ export default function LobbyPage() {
   }
 
   function doLogout() {
+    leaveRoomBeforeLogout(myRoom ? myRoom.code : null, emitSocket)   // free the seat first; logout() then drops the connection
     logout()
     navigate('/login')
   }

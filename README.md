@@ -298,9 +298,9 @@ Kombinasi harus sejenis dengan kartu teratas di meja (Single melawan Single, dst
 ### REST (`/api`)
 | Endpoint | Fungsi |
 |---|---|
-| `POST /api/auth/register` | Body `{username, password}`; username 3–30 karakter (huruf, angka, `_`), password minimal 6 |
+| `POST /api/auth/register` | Body `{username, password}`; username 3–30 karakter (huruf, angka, `_`), password minimal 6. Username yang sudah dipakai menghasilkan 409 `USERNAME_TAKEN`, juga bila dua pendaftaran dengan nama sama datang bersamaan |
 | `POST /api/auth/login` | Balasan `{token, user:{id, username}}` |
-| `GET /api/auth/me` | Verifikasi token (`Authorization: Bearer …`); belum dipakai frontend |
+| `GET /api/auth/me` | Verifikasi token (`Authorization: Bearer …`); belum dipakai frontend. Tanpa header: 401 `NO_TOKEN`; token rusak: 401 `INVALID_TOKEN`; user tidak ada: 404 `USER_NOT_FOUND`; kegagalan database: 500 `INTERNAL_ERROR` |
 | `GET /health` | Cek server hidup |
 
 `user.id` (UUID) adalah ID internal pemain dan dipakai di seluruh game; `username` hanya nama login.
