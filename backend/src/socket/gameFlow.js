@@ -1,22 +1,25 @@
 'use strict';
 
 /**
- * Everything that happens on a clock or fans out after a game action: the 30 s turn timer (auto-skip), the 5 s gap between
- * games, the per-player private game states, and the periodic sweep of expired players/rooms. Moved out of socketHandler.js
+ * Everything that happens on a clock or fans out after a game action: the 30 s turn timer (auto-skip), the gap between
+ * games and the start sequence of every game (countdown → dealing → game_started), the per-player private game states, and the periodic sweep of expired players/rooms. Moved out of socketHandler.js
  * unchanged (S6): the handlers decide WHEN to call these, this module decides what they do.
  *
  * The functions take `io` explicitly, as they always did. `timers` is module-level on purpose (one turn timer per room code,
  * shared by every registerSocketHandlers call, exactly as before).
  */
 const rm = require('../rooms/roomManager');
-const { TURN_TIMEOUT_MS } = require('../constants');
+const { TURN_TIMEOUT_MS, COUNTDOWN_MS, DEALING_MS, SCORE_GAP_MS, GAME_GAP_MS } = require('../constants');
 const { debugLog } = require('./debugLog');
 const outgoing = require('./outgoing');
 
 const timers = new Map(); // roomCode → timeoutHandle
 
-/** Gap between two games of a Set. The test helper (helpers/sim.js) speeds up exactly this value, so keep it a plain 5000. */
-const INTERMISSION_MS = 5000;
+/**
+ * Time from game_over to game_started between two games: SCORE_GAP_MS (winner + scoreboard on the clients), then the start
+ * sequence (COUNTDOWN_MS + DEALING_MS). The test helper (helpers/sim.js) speeds up exactly these three values.
+ */
+const INTERMISSION_MS = GAME_GAP_MS;
 const SWEEP_INTERVAL_MS = 10_000;
 
 // ── Timer helpers ──
@@ -71,16 +74,43 @@ function handleGameOver(io, roomCode, room, event) {
     debugLog('SET_OVER', { roomCode, status: room.status, players: room.players.map(p => p.id) });
     io.to(roomCode).emit('set_over', outgoing.setOver(event));
   } else {
+    setTimeout(() => beginGame(io, roomCode, event.nextGame), SCORE_GAP_MS);
+  }
+}
+
+/** The room when `gameNumber` is still the game being held (plays rejected with GAME_STARTING), else null: a stale step must do nothing. */
+function heldRoom(roomCode, gameNumber) {
+  const room = rm.getRoom(roomCode);
+  return room?.intermission && room.currentGame?.gameNumber === gameNumber ? room : null;
+}
+
+/**
+ * Start sequence of a game (the first one of a Set and every following one): game_countdown, then after COUNTDOWN_MS game_dealing
+ * plus each player's private game_state (the hand being dealt), then after DEALING_MS the game is released: the turn clock restarts,
+ * game_started goes out and ONLY THEN the turn timer starts. The game is held (GAME_STARTING) from the moment it is created until
+ * then. Every step re-checks that the same game is still held, so a room that was closed or reset meanwhile gets nothing more.
+ */
+function beginGame(io, roomCode, gameNumber) {
+  if (!heldRoom(roomCode, gameNumber)) return;
+  io.to(roomCode).emit('game_countdown', outgoing.gameCountdown(gameNumber));
+
+  setTimeout(() => {
+    const room = heldRoom(roomCode, gameNumber);
+    if (!room) return;
+    io.to(roomCode).emit('game_dealing', outgoing.gameDealing(gameNumber));
+    emitPrivateStates(io, roomCode, room);
+
     setTimeout(() => {
-      // Releases the gap (plays/skips are rejected with GAME_STARTING until now) and restarts the
-      // turn clock so the timeLeft we send matches the server timer (full 30 s).
+      if (!heldRoom(roomCode, gameNumber)) return;
+      // Releases the hold (plays/skips are rejected with GAME_STARTING until now) and restarts the turn clock so the
+      // timeLeft we send matches the server timer (full 30 s).
       const fresh = rm.endIntermission(roomCode);
       if (!fresh) return;
       emitPrivateStates(io, roomCode, fresh);
-      io.to(roomCode).emit('game_started', outgoing.gameStarted(event.nextGame, fresh));
+      io.to(roomCode).emit('game_started', outgoing.gameStarted(gameNumber, fresh));
       startTimer(io, roomCode);
-    }, INTERMISSION_MS);
-  }
+    }, DEALING_MS);
+  }, COUNTDOWN_MS);
 }
 
 // Send individual private game states so opponents can't see each other's cards
@@ -129,6 +159,6 @@ function startSweeper(io, intervalMs) {
 }
 
 module.exports = {
-  startTimer, clearTimer, pendingTimerCount, handleGameOver, emitPrivateStates, broadcastRoomEvents, sweep, startSweeper,
+  startTimer, clearTimer, pendingTimerCount, handleGameOver, beginGame, emitPrivateStates, broadcastRoomEvents, sweep, startSweeper,
   INTERMISSION_MS, SWEEP_INTERVAL_MS,
 };

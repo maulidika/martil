@@ -10,8 +10,11 @@ import { INITIAL_UI, syncUi, reduceHandUi } from '../utils/handUi'
 import { computeLayout, seatSides, orderOpponents, turnRingPct } from '../utils/gameLayout'
 import { getProfile, playerName, betLabel } from '../utils/profile'
 import { toastMsg } from '../utils/gameToast'
+import { dealtHand } from '../utils/gamePhase'
+import { deriveView, phaseStatusText } from '../utils/phaseView'
 import {
   T, TableSurface, PlayerSeat, MyBadge, PlayingCard, DetectorPills, ClearButton, PlayButton, RoundButton, BetBadge, InfoPanel,
+  PhaseStyles, CountdownDigit, DealingLayer, SeatLane, Scoreboard,
 } from '../components/game/ui'
 
 /* ── palette (hanya untuk tombol GROUP/UNGROUP; tema meja ada di components/game/ui.jsx) ── */
@@ -20,12 +23,20 @@ const C = { deep:'#0f3460', accent:'#e94560', border:'#1a4a7a' }
 export default function GamePage() {
   const navigate = useNavigate()
   const { user, roomCode, gameState, currentTurn, selectedIds,
-          setSelection, events, roomInfo, connected, setError, error, clearError } = useGameStore()
+          setSelection, events, roomInfo, connected, setError, error, clearError, phase, passed, lastPlay } = useGameStore()
 
   const currentRoomCode = roomCode || roomInfo?.code
   // Display name of another player (real username from the server profiles; 'kamu' for yourself).
   const nameOf = (id) => id === user?.id ? 'kamu' : playerName(id, { profiles: roomInfo?.profiles })
-  const myTurn   = currentTurn === user?.id
+  // Phase between and during games (countdown, dealing, ending, score): `now` advances every frame only while a phase other than
+  // playing is on screen, so the countdown digit, the flying cards and the hand sort move; the view model is pure (utils/phaseView.js).
+  const now = useNow(phase.phase !== 'playing')
+  const seatOrderIds = (roomInfo?.players || []).map(p => p.id)
+  // The first game has no snapshot yet during its countdown: seats come from the room members until game_state arrives.
+  const viewState = gameState ?? (seatOrderIds.length ? { myHand: [], opponents: seatOrderIds.filter(id => id !== user?.id).map(id => ({ id, cardCount: 0 })), table: [] } : null)
+  const view = deriveView({ phase, now, gameState: viewState, myId: user?.id, seatOrderIds, passed, lastPlay, currentTurn })
+  const interactive = view.interactive && !!gameState        // plays, skips and card taps only while playing
+  const myTurn   = interactive && currentTurn === user?.id
   const myHand   = gameState?.myHand ? sortHand(gameState.myHand) : []
   const handIds  = myHand.map(c => c.id)
   const handKey  = handIds.join(',')
@@ -37,7 +48,7 @@ export default function GamePage() {
   // Server tetap memvalidasi ulang.
   const tableCombo = tableTop ? detectCombo(tableTop.combo?.cards) : null
   const beatsTable = !!combo && (!tableTop || (!!tableCombo && canBeat(combo, tableCombo)))
-  const canPlay    = connected && myTurn && beatsTable
+  const canPlay    = connected && myTurn && beatsTable   // myTurn already means: playing phase and my turn
 
   /* ── layout responsif ─────────────────────────────────── */
   const vp = useViewport()
@@ -95,7 +106,7 @@ export default function GamePage() {
       setTimeLeft(Math.max(0, initial - Math.round((Date.now() - startMs) / 1000)))
     }, 500)
     return () => clearInterval(iv)
-  }, [gameState?.timeLeft, currentTurn])
+  }, [gameState?.timeLeft, currentTurn, phase.phase])
 
   /* ── toast ──────────────────────────────────────────────── */
   const [toast, setToast] = useState(null)
@@ -139,14 +150,15 @@ export default function GamePage() {
     resetSel()
   }
 
-  if (!gameState) return <GameSyncWaiting />
+  // Until the first snapshot only the waiting screen is shown, except during a game's start sequence (the table is shown from the countdown on).
+  if (!gameState && phase.phase === 'playing') return <GameSyncWaiting />
 
   const setScores  = roomInfo?.setScores || {}
-  const gameNumber = gameState.gameNumber
+  const gameNumber = gameState?.gameNumber ?? phase.gameNumber
   const connectedOf = Object.fromEntries((roomInfo?.players || []).map(p => [p.id, p.connected !== false]))
 
   // Susunan kursi: lawan diurutkan menurut urutan giliran setelah pemain utama (kanan → atas → kiri, berlawanan arah jarum jam).
-  const opponents = orderOpponents(gameState.opponents || [], (roomInfo?.players || []).map(p => p.id), user?.id)
+  const opponents = orderOpponents(viewState?.opponents || [], (roomInfo?.players || []).map(p => p.id), user?.id)
   const sides     = seatSides(opponents.length)
   const ringPct   = turnRingPct(timeLeft)
   const me        = getProfile(user?.id, user, roomInfo?.profiles)
@@ -155,7 +167,7 @@ export default function GamePage() {
   const detectorTypes = COMBO_TYPES.filter(t => available[t.key]?.length)
   const onPick    = (kind) => act({ type: 'detector', available, kind })
   const topSeatH  = L.seatH                                    // tinggi kursi atas; area meja berada di bawahnya
-  const status    = myTurn ? 'Giliran kamu' : currentTurn ? `Menunggu ${nameOf(currentTurn)}` : 'Menunggu…'
+  const status    = phaseStatusText(view, { myId: user?.id, nameOf })
   const seatPos   = (side) => side === 'left'  ? { left: '3%', top: font * 5 + 12 }
                            : side === 'right' ? { right: '3%', top: font * 5 + 12 }
                            :                    { left: '50%', transform: 'translateX(-50%)', top: 10 }
@@ -165,9 +177,14 @@ export default function GamePage() {
 
   // Umpan balik seleksi (sebelumnya di bawah meja): kombinasi terbaca, tidak valid, atau tidak bisa mengalahkan meja
   const hints = []
-  if (combo) hints.push({ text: `${beatsTable ? '✓ ' : ''}${combo.label}`, color: beatsTable ? T.green : T.muted })
-  if (combo && tableTop && !beatsTable) hints.push({ text: 'Tidak bisa mengalahkan meja', color: T.gold })
-  if (selected.length > 0 && !combo) hints.push({ text: 'Kombinasi tidak valid', color: T.accent })
+  if (interactive && combo) hints.push({ text: `${beatsTable ? '✓ ' : ''}${combo.label}`, color: beatsTable ? T.green : T.muted })
+  if (interactive && combo && tableTop && !beatsTable) hints.push({ text: 'Tidak bisa mengalahkan meja', color: T.gold })
+  if (interactive && selected.length > 0 && !combo) hints.push({ text: 'Kombinasi tidak valid', color: T.accent })
+
+  // Where dealt cards fly to, in % of the table area: me at the bottom, opponents by seat.
+  const SIDE_POS = { right: { x:90, y:28 }, top: { x:50, y:6 }, left: { x:10, y:28 } }
+  const dealTargets = { [user?.id]: { x:50, y:104 }, ...Object.fromEntries(opponents.map((op, i) => [op.id, SIDE_POS[sides[i]] || SIDE_POS.top])) }
+  const myLane = view.seats[user?.id]?.lane && view.seats[user?.id].lane !== view.table.top?.combo ? view.seats[user?.id].lane : null
 
   const detector = <DetectorPills types={detectorTypes} activePick={activePick} available={available} onPick={onPick} compact={compact} font={font + 1} maxHeight={compact ? undefined : L.detectorMaxH} />
   const clear    = <ClearButton onClick={resetSel} disabled={selIds.length === 0} font={font + 1} />
@@ -179,6 +196,7 @@ export default function GamePage() {
   return (
     <div style={{ position:'relative', height:'100dvh', background:'#0b2f5c', display:'flex', flexDirection:'column', userSelect:'none', overflow:'hidden', fontFamily:T.font }}>
       <TableSurface logoSize={Math.round(Math.min(vp.w * 0.3, vp.h * 0.36))} />
+      <PhaseStyles />
 
       {/* Toast */}
       {toast && (
@@ -210,15 +228,22 @@ export default function GamePage() {
         {opponents.map((op, i) => {
           const profile = getProfile(op.id, undefined, roomInfo?.profiles)
           const side = sides[i]
+          const seat = view.seats[op.id] || {}
+          // A lane that is the very cards lying on the table is not drawn twice.
+          const lane = seat.lane && seat.lane !== view.table.top?.combo ? seat.lane : null
+          const laneW = Math.max(24, Math.round(L.table * 0.5))
+          const lanePos = compact || side === 'top' ? { top:'100%', left:'50%', transform:'translateX(-50%)', marginTop:4 }
+                        : side === 'left' ? { left:'100%', top:Math.round(font * 2), marginLeft:8 } : { right:'100%', top:Math.round(font * 2), marginRight:8 }
           return (
             <div key={op.id} style={compact
               ? { position:'absolute', zIndex:2, top:compactTop + 6, left:`${(seatCol(side) - 1) * 33.333}%`, width:'33.333%', display:'flex', justifyContent:'center' }
               : { position:'absolute', zIndex:2, ...seatPos(side) }}>
               <PlayerSeat
-                side={side} profile={profile} cardCount={op.cardCount} score={setScores[op.id]}
-                active={currentTurn === op.id} ringPct={ringPct} timeLeft={timeLeft}
+                side={side} profile={profile} cardCount={seat.shownCards ?? op.cardCount} score={setScores[op.id]}
+                active={view.turn === op.id} ringPct={ringPct} timeLeft={timeLeft} passed={seat.passed} winner={seat.isWinner}
                 connected={connectedOf[op.id] !== false} size={compact ? Math.round(L.avatar * 0.9) : L.avatar} font={font} compact={compact}
               />
+              <SeatLane combo={lane} w={laneW} style={lanePos} />
             </div>
           )
         })}
@@ -235,22 +260,37 @@ export default function GamePage() {
           position:'absolute', left: compact ? 4 : '20%', right: compact ? 4 : '20%', bottom:Math.round(font * 2.4), top: (compact ? compactTop + 6 : sides.includes('top') ? 10 : 24) + (compact || sides.includes('top') ? topSeatH : 0),
           display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:Math.round(font * 0.6),
         }}>
-          {tableTop ? (
+          {view.countdownDigit != null ? (
+            <CountdownDigit digit={view.countdownDigit} size={Math.round(Math.min(vp.h * 0.2, 96))} />
+          ) : view.table.top ? (
             <>
               <div style={{ display:'flex', justifyContent:'center', paddingRight:Math.round(L.table * 0.26) }}>
-                {displayOrder(tableTop.combo).map((c, i) => <PlayingCard key={c.id} card={c} w={L.table} step={0.74} overlap={i > 0} />)}
+                {displayOrder(view.table.top.combo).map((c, i) => <PlayingCard key={c.id} card={c} w={L.table} step={0.74} overlap={i > 0} />)}
               </div>
               <div style={{ display:'flex', gap:8, alignItems:'center', fontSize:font, color:T.text, background:T.glass, border:`1px solid ${T.glassBorder}`, borderRadius:999, padding:'3px 14px' }}>
-                <b style={{ color:T.gold }}>{comboLabel(tableTop.combo)}</b>
-                <span style={{ color:T.muted }}>oleh {nameOf(tableTop.playerId)}</span>
+                <b style={{ color:T.gold }}>{comboLabel(view.table.top.combo)}</b>
+                <span style={{ color:T.muted }}>oleh {nameOf(view.table.top.playerId)}</span>
               </div>
             </>
-          ) : (
+          ) : view.phase === 'playing' ? (
             <div style={{ color:'rgba(210,232,255,0.8)', fontSize:Math.round(font * 1.2), fontWeight:600, textShadow:'0 1px 6px rgba(0,0,0,0.5)' }}>
               {myTurn ? 'Meja kosong — main bebas' : 'Meja kosong'}
             </div>
-          )}
+          ) : null}
         </div>
+
+        {/* Kartu terbang saat dibagi */}
+        {view.dealing && <DealingLayer inFlight={view.dealing.inFlight} targets={dealTargets} cardW={Math.max(26, Math.round(L.card * 0.5))} />}
+
+        {/* Papan skor sementara (tanpa tombol OK; berganti sendiri ke hitung mundur) */}
+        {view.scoreboard && (
+          <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', zIndex:5, pointerEvents:'none' }}>
+            <Scoreboard rows={view.scoreboard} nameOf={nameOf} myId={user?.id} winnerId={view.winnerId} final={view.final} font={font} />
+          </div>
+        )}
+
+        {/* Jalur kartu terakhir saya (bila bukan kartu yang sedang di meja) */}
+        {myLane && <SeatLane combo={myLane} w={Math.max(24, Math.round(L.table * 0.5))} style={{ left:'50%', bottom:Math.round(font * 3.4), transform:'translateX(-50%)' }} />}
       </div>
 
       {/* Zona tangan: [Combo Detector + CLEAR + taruhan] [dek utama | grup] [SKIP, PLAY, HINT] + profil pemain utama */}
@@ -270,21 +310,25 @@ export default function GamePage() {
           )}
 
           <div style={{ flex:1, minWidth:0, overflowX:'auto', display:'flex' }}>
-            <div ref={wrapRef} data-testid="hand" style={{ position:'relative', display:'flex', alignItems:'flex-end', gap:Math.round(L.card * 0.3), margin:'0 auto', padding:`${L.lift + 40}px 10px 6px` }}>
-              {/* Dek utama */}
+            <div ref={wrapRef} data-testid="hand" data-hand-mode={view.myHand.mode} style={{ position:'relative', display:'flex', alignItems:'flex-end', gap:Math.round(L.card * 0.3), margin:'0 auto', padding:`${L.lift + 40}px 10px 6px` }}>
+              {/* Dek utama (selama dibagi: kartu yang sudah mendarat, urutan bagi; sesudah itu mengurut sendiri) */}
               <div style={{ display:'flex', minHeight:L.cardH }}>
-                {deckIds.map((id, i) => (
+                {view.myHand.mode === 'hidden' ? null : view.myHand.mode === 'partial' ? (
+                  dealtHand(myHand, gameNumber).slice(0, view.myHand.visibleCount).map((card, i) => (
+                    <PlayingCard key={card.id} card={card} w={L.card} step={L.step} overlap={i > 0} />
+                  ))
+                ) : deckIds.map((id, i) => (
                   <PlayingCard
                     key={id} card={cardById[id]} w={L.card} step={L.step} lift={L.lift} overlap={i > 0}
                     innerRef={setCardEl(id)}
                     selected={selIds.includes(id)}
-                    onTap={() => act({ type: 'tapCard', id })}
+                    onTap={interactive ? () => act({ type: 'tapCard', id }) : undefined}
                   />
                 ))}
               </div>
 
               {/* Group Chain (kanan dek utama, kartu lebih kecil dan agak abu-abu) */}
-              {groups.length > 0 && (
+              {view.myHand.mode === 'full' && groups.length > 0 && (
                 <div style={{ display:'flex', alignItems:'flex-end', gap:8, paddingLeft:Math.round(L.card * 0.2), borderLeft:'1px dashed rgba(160,205,255,0.4)' }}>
                   {groups.map((g, gi) => (
                     <div key={g.join('.')} data-group={gi} style={{
@@ -297,7 +341,7 @@ export default function GamePage() {
                           key={id} card={cardById[id]} w={Math.round(L.card * 0.7)} step={0.74} lift={Math.round(L.lift * 0.8)} grouped overlap={i > 0}
                           innerRef={setCardEl(id)}
                           selected={selIds.includes(id)}
-                          onTap={() => act({ type: 'tapGroup', index: gi })}
+                          onTap={interactive ? () => act({ type: 'tapGroup', index: gi }) : undefined}
                         />
                       ))}
                     </div>
@@ -310,10 +354,10 @@ export default function GamePage() {
                 const overlap = anchors.group && anchors.ungroup.some(u => Math.abs(u.x - anchors.group.x) < 84)
                 return (
                   <>
-                    {anchors.group && (
+                    {interactive && anchors.group && (
                       <FloatBtn x={anchors.group.x + (overlap ? -44 : 0)} y={anchors.group.y} lift={L.lift} onClick={() => act({ type: 'group' })} bg={C.accent}>GROUP</FloatBtn>
                     )}
-                    {anchors.ungroup.map(u => (
+                    {interactive && anchors.ungroup.map(u => (
                       <FloatBtn key={u.index} x={u.x + (overlap ? 44 : 0)} y={u.y} lift={Math.round(L.lift * 0.8)} onClick={() => act({ type: 'ungroup', index: u.index })} bg={C.deep}>UNGROUP</FloatBtn>
                     ))}
                   </>
@@ -340,7 +384,7 @@ export default function GamePage() {
         )}
 
         <div style={{ display:'flex', justifyContent:'center', marginTop: compact ? 6 : 2 }}>
-          <MyBadge profile={me} cardCount={myHand.length} score={setScores[user?.id]} active={myTurn} ringPct={ringPct} timeLeft={timeLeft} size={compact ? 38 : Math.round(L.avatar * 0.62)} font={font} />
+          <MyBadge profile={me} cardCount={view.seats[user?.id]?.shownCards ?? myHand.length} score={setScores[user?.id]} active={view.turn === user?.id} ringPct={ringPct} timeLeft={timeLeft} passed={view.seats[user?.id]?.passed} winner={view.seats[user?.id]?.isWinner} size={compact ? 38 : Math.round(L.avatar * 0.62)} font={font} />
         </div>
       </div>
     </div>
@@ -368,6 +412,17 @@ function offsetWithin(el, wrap) {
   let left = 0, top = 0, n = el
   while (n && n !== wrap) { left += n.offsetLeft; top += n.offsetTop; n = n.offsetParent }
   return { left, top }
+}
+
+// Waktu sekarang untuk tampilan fase: render ulang tiap frame (requestAnimationFrame) selama `active`, diam selama bermain biasa.
+function useNow(active) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!active) return undefined
+    let raf = requestAnimationFrame(function loop() { tick(n => (n + 1) % 1e9); raf = requestAnimationFrame(loop) })
+    return () => cancelAnimationFrame(raf)
+  }, [active])
+  return Date.now()
 }
 
 // Ukuran viewport saat ini (memicu render ulang saat jendela diubah ukurannya).

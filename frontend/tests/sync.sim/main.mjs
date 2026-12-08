@@ -24,9 +24,11 @@ const RULES = [
   [/'..\/utils\/session'/, "'../utils/session.mjs'"],
   [/'..\/utils\/kick'/, "'../utils/kick.mjs'"],
   [/'..\/utils\/serverErrors'/, "'../utils/serverErrors.mjs'"],
+  [/'..\/utils\/gamePhase'/, "'../utils/gamePhase.mjs'"],
+  [/'..\/utils\/lanes'/, "'../utils/lanes.mjs'"],
   [/import.meta.env.VITE_SERVER_URL/, 'undefined'],
 ]
-const FILES = ['hooks/useSocket', 'store/gameStore', 'utils/session', 'utils/kick', 'utils/serverErrors']
+const FILES = ['hooks/useSocket', 'store/gameStore', 'utils/session', 'utils/kick', 'utils/serverErrors', 'utils/gamePhase', 'utils/lanes']
 
 /** sed-like rewrite: every rule is applied once per line, in order. Line endings are left untouched. */
 export function rewrite(text) {

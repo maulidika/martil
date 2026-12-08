@@ -1,9 +1,10 @@
 // Komponen presentasi halaman Game (tema meja kartu biru). Murni tampilan: tidak membaca store/socket,
 // semua data dan handler datang lewat props dari pages/GamePage.jsx.
 import React from 'react'
-import { SUIT_SYM, IS_RED } from '../../utils/comboDetector'
+import { SUIT_SYM, IS_RED, displayOrder } from '../../utils/comboDetector'
 import { CARD_RATIO } from '../../utils/gameLayout'
 import { formatCoins } from '../../utils/profile'
+import { prizeTone } from '../../utils/prize'
 
 export const T = {
   font: "'Segoe UI','Helvetica Neue',Arial,sans-serif",
@@ -131,8 +132,10 @@ export function CardStack({ count, w }) {
  * Kursi lawan. `side` menentukan orientasi: kartu tertutup berada di sisi luar (dekat tepi layar),
  * sehingga terasa duduk mengelilingi meja.
  */
-export function PlayerSeat({ side, profile, cardCount, score, active, ringPct, timeLeft, connected = true, size, font, compact }) {
-  const stack = <CardStack count={cardCount} w={Math.round(size * (compact ? 0.6 : 0.78))} />
+export function PlayerSeat({ side, profile, cardCount, score, active, ringPct, timeLeft, connected = true, size, font, compact, passed, winner }) {
+  const stackW = Math.round(size * (compact ? 0.6 : 0.78))
+  // A stack with no cards is not drawn (the winner at 0, or nothing dealt yet); a spacer keeps the seat from jumping around.
+  const stack = cardCount > 0 ? <CardStack count={cardCount} w={stackW} /> : <div aria-hidden data-empty-stack style={{ width: stackW + 4, flexShrink: 0 }} />
   // Lencana level/koin ada di sisi dalam (menghadap meja), kartu tertutup di sisi luar (dekat tepi layar).
   const chipSide = side === 'left' ? 'right' : 'left'
   const edge = (px) => ({ [chipSide]: -Math.round(px) })
@@ -146,6 +149,7 @@ export function PlayerSeat({ side, profile, cardCount, score, active, ringPct, t
             <span style={{ position: 'absolute', top: Math.round(size * 0.12 + font * 1.7), ...edge(size * 0.46) }}><CoinChip amount={profile.coins} font={font} /></span>
           </>
         )}
+        {winner ? <WinTag font={font} /> : passed ? <PassTag font={font} /> : null}
         {active && timeLeft != null && (
           <span aria-label="sisa waktu" style={{ position: 'absolute', [chipSide === 'right' ? 'left' : 'right']: -Math.round(font * 0.6), bottom: 0, fontFamily: T.font, fontWeight: 800, fontSize: font, color: ringPct <= 33 ? T.accent : '#fff', background: T.glass, borderRadius: 999, padding: '0 6px', border: `1px solid ${T.glassBorder}` }}>{timeLeft}s</span>
         )}
@@ -165,10 +169,13 @@ export function PlayerSeat({ side, profile, cardCount, score, active, ringPct, t
 }
 
 /** Profil pemain utama di bawah tangan. */
-export function MyBadge({ profile, cardCount, score, active, ringPct, timeLeft, size, font }) {
+export function MyBadge({ profile, cardCount, score, active, ringPct, timeLeft, size, font, passed, winner }) {
   return (
     <div data-seat="me" style={{ display: 'flex', alignItems: 'center', gap: Math.round(size * 0.22) }}>
-      <Avatar size={size} tint={profile.tint} active={active} ringPct={ringPct} />
+      <div style={{ position: 'relative' }}>
+        <Avatar size={size} tint={profile.tint} active={active} ringPct={ringPct} />
+        {winner ? <WinTag font={font} /> : passed ? <PassTag font={font} /> : null}
+      </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: Math.round(font * 0.25), alignItems: 'flex-start' }}>
         <NamePill name={profile.name} font={font} maxWidth={Math.round(size * 3)} />
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -320,6 +327,120 @@ export function InfoPanel({ gameNumber, maxGames, status, myTurn, font, compact 
       ...(compact ? { display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' } : {}),
     }}>
       {game}{compact ? null : <br />}{turn}
+    </div>
+  )
+}
+
+/* ── Fase antar-game: hitung mundur, pembagian kartu, jalur kartu, tanda, papan skor ──
+   Presentasi murni; data datang dari utils/phaseView.js (deriveView) lewat pages/GamePage.jsx. */
+
+/** Keyframes untuk angka hitung mundur dan tanda; gerak dimatikan bila pengguna memilih mengurangi gerakan. */
+export function PhaseStyles() {
+  return (
+    <style>{`
+      @keyframes martil-pop { 0% { transform: scale(1.55); opacity: 0 } 25% { opacity: 1 } 100% { transform: scale(1); opacity: 1 } }
+      @keyframes martil-tag { 0% { transform: translateX(-50%) scale(0.6); opacity: 0 } 100% { transform: translateX(-50%) scale(1); opacity: 1 } }
+      @media (prefers-reduced-motion: reduce) { [data-anim] { animation: none !important } }
+    `}</style>
+  )
+}
+
+const tag = (font, extra) => ({
+  position: 'absolute', left: '50%', bottom: -Math.round(font * 0.7), transform: 'translateX(-50%)', zIndex: 4,
+  fontFamily: T.font, fontWeight: 900, fontSize: Math.round(font * 0.95), lineHeight: 1.2, padding: `0 ${Math.round(font * 0.7)}px`,
+  borderRadius: 999, whiteSpace: 'nowrap', boxShadow: '0 2px 6px rgba(0,0,0,0.5)', animation: 'martil-tag 0.18s ease-out', ...extra,
+})
+
+/** Tanda Pass di kursi pemain yang melewati giliran di rally ini. */
+export function PassTag({ font }) {
+  return <span data-testid="pass-tag" data-anim style={tag(font, { color: '#fff', background: 'linear-gradient(#ff6f95,#d93a67)', border: '1px solid rgba(255,255,255,0.55)' })}>Pass</span>
+}
+
+/** Tanda WIN di kursi pemenang game. */
+export function WinTag({ font }) {
+  return <span data-testid="win-tag" data-anim style={tag(font, { color: '#3a2a00', background: 'linear-gradient(#ffe27a,#ffbf1f)', border: '1px solid #fff6c9' })}>WIN</span>
+}
+
+/** Angka hitung mundur 3-2-1 di tengah meja; `key` mengulang animasi tiap angka. */
+export function CountdownDigit({ digit, size }) {
+  return (
+    <div data-testid="countdown" role="timer" aria-live="polite" aria-label={`Game dimulai dalam ${digit}`} style={{
+      width: size, height: size, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
+      background: 'radial-gradient(circle at 50% 35%, #0d2c52, #061a36)', border: '4px solid #cfe6ff', boxShadow: '0 0 28px 6px rgba(130,190,255,0.35)',
+    }}>
+      <span key={digit} data-anim style={{ fontFamily: T.font, fontWeight: 900, fontSize: Math.round(size * 0.58), color: '#fff', lineHeight: 1, animation: 'martil-pop 0.4s ease-out' }}>{digit}</span>
+    </div>
+  )
+}
+
+/** Kartu tertutup kecil (dibagikan). */
+function CardBack({ w }) {
+  return (
+    <div style={{
+      width: w, height: Math.round(w * CARD_RATIO), borderRadius: Math.max(4, Math.round(w * 0.1)), boxSizing: 'border-box',
+      background: 'repeating-linear-gradient(0deg, #e8f1fb 0 3px, #bcd3ea 3px 4px)', border: '2px solid #f4f9ff', boxShadow: '0 3px 8px rgba(0,0,0,0.5)',
+    }} />
+  )
+}
+
+/**
+ * Lapisan kartu terbang saat dibagi: tiap kartu bergerak dari tengah ke kursi tujuannya.
+ * @param {{k:number, playerId:string, progress:number}[]} inFlight  dari deriveView().dealing.inFlight
+ * @param {Object<string, {x:number, y:number}>} targets  tujuan per pemain, dalam persen lebar/tinggi lapisan
+ */
+export function DealingLayer({ inFlight, targets, cardW, origin = { x: 50, y: 42 } }) {
+  return (
+    <div data-testid="dealing-layer" aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 6, overflow: 'visible' }}>
+      {inFlight.map((c) => {
+        const to = targets[c.playerId]
+        if (!to) return null
+        const e = 1 - Math.pow(1 - c.progress, 3)               // ease-out
+        return (
+          <div key={c.k} data-flying={c.playerId} style={{
+            position: 'absolute', left: `${origin.x + (to.x - origin.x) * e}%`, top: `${origin.y + (to.y - origin.y) * e}%`,
+            transform: `translate(-50%,-50%) rotate(${Math.round((1 - e) * 24 * (c.k % 2 ? 1 : -1))}deg)`, willChange: 'left, top',
+          }}><CardBack w={cardW} /></div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Jalur kartu di dekat kursi: kombinasi terakhir pemain itu di rally ini (kecil, bertumpuk). */
+export function SeatLane({ combo, w, style }) {
+  if (!combo?.cards?.length) return null
+  return (
+    <div data-testid="lane" style={{ position: 'absolute', display: 'flex', zIndex: 1, pointerEvents: 'none', ...style }}>
+      {displayOrder(combo).map((c, i) => <PlayingCard key={c.id} card={c} w={w} step={0.6} overlap={i > 0} />)}
+    </div>
+  )
+}
+
+/** Papan skor sementara: poin set sampai game ini, urut dari yang terbaik, label hadiah (+5k…) di sampingnya. Tanpa tombol. */
+export function Scoreboard({ rows, nameOf, myId, winnerId, final, font }) {
+  return (
+    <div data-testid="scoreboard" role="region" aria-label={final ? 'Skor akhir' : 'Skor sementara'} style={{
+      minWidth: Math.round(font * 20), maxWidth: '92%', background: T.glass, border: `1px solid ${T.glassBorder}`, borderRadius: 16, boxSizing: 'border-box',
+      padding: `${Math.round(font * 0.9)}px ${Math.round(font * 1.2)}px`, fontFamily: T.font, color: T.text, boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+    }}>
+      <div style={{ fontSize: Math.round(font * 1.25), fontWeight: 800, textAlign: 'center', marginBottom: Math.round(font * 0.6), color: T.gold }}>
+        {final ? 'Skor akhir' : 'Skor sementara'}
+      </div>
+      {rows.map((r) => {
+        const tone = prizeTone(r.prize)
+        return (
+          <div key={r.id} data-row={r.id} style={{
+            display: 'flex', alignItems: 'center', gap: Math.round(font * 0.8), padding: `${Math.round(font * 0.3)}px ${Math.round(font * 0.5)}px`, borderRadius: 10,
+            fontSize: Math.round(font * 1.1), fontWeight: r.id === myId ? 800 : 600,
+            background: r.id === winnerId ? 'rgba(255,210,63,0.16)' : 'transparent', border: r.id === winnerId ? '1px solid rgba(255,210,63,0.55)' : '1px solid transparent',
+          }}>
+            <span style={{ width: Math.round(font * 1.4), color: T.muted, textAlign: 'right' }}>{r.rank}</span>
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(r.id)}</span>
+            <span data-points style={{ fontVariantNumeric: 'tabular-nums' }}>{r.total}pt</span>
+            <span data-prize={tone || undefined} style={{ width: Math.round(font * 2.6), textAlign: 'right', fontWeight: 800, color: tone === 'gain' ? T.green : tone === 'loss' ? T.accent : T.muted }}>{r.prize}</span>
+          </div>
+        )
+      })}
     </div>
   )
 }

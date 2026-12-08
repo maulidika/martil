@@ -3,7 +3,7 @@
  * Helper bersama untuk simulasi multiplayer (Socket.IO tiruan di memori).
  * Menjalankan socketHandler.js, roomManager.js, dan engine.js ASLI.
  * Di-stub: JWT (token = JSON) dan uuid (crypto.randomUUID). Database: SQLite ASLI di memori dengan skema produksi (helpers/memdb.js).
- * Waktu disimulasikan dengan menggeser Date.now(); jeda 5 detik antar-game dipercepat.
+ * Waktu disimulasikan dengan menggeser Date.now(); jeda antar-game dan urutan mulai game (hitung mundur + pembagian kartu) dipercepat.
  */
 const assert = require('node:assert/strict');
 const Module = require('module');
@@ -106,9 +106,18 @@ const player = (code, id) => rm.getRoom(code).players.find(p => p.id === id);
 const handIds = (restoredOrState) => (restoredOrState.game?.myHand || []).map(c => c.id);
 
 
-// Jeda 5 dtk antar-game (handleGameOver) dipercepat; timer lain tetap asli.
+// Game gap (handleGameOver: SCORE_GAP_MS) dan urutan mulai game (beginGame: COUNTDOWN_MS lalu DEALING_MS) dipercepat; timer lain tetap asli.
+//  - SCORE_GAP_MS: satu tick (seperti jeda 5 dtk dulu; tes memakai `await tick()` setelah game berakhir)
+//  - COUNTDOWN_MS dan DEALING_MS: dijalankan SEKARANG juga (sinkron), jadi start_game dan sisa jeda selesai di panggilan yang sama
+//    dan tes lama yang langsung bermain setelah start_game tidak berubah. Tes yang menguji urutan ini memasang lapisan sendiri
+//    (lihat game-phases.sim.js) dan memakai nilai konstanta aslinya.
+const { COUNTDOWN_MS, DEALING_MS, SCORE_GAP_MS } = require(path.join(SRC, 'constants.js'));
 const realSetTimeout = global.setTimeout;
-global.setTimeout = (fn, ms, ...a) => (ms === 5000 ? setImmediate(fn, ...a) : realSetTimeout(fn, ms, ...a));
+global.setTimeout = (fn, ms, ...a) => {
+  if (ms === SCORE_GAP_MS) return setImmediate(fn, ...a);
+  if (ms === COUNTDOWN_MS || ms === DEALING_MS) { fn(...a); return { ref() {}, unref() {} }; }
+  return realSetTimeout(fn, ms, ...a);
+};
 const tick = () => new Promise(r => setImmediate(r));
 
 /** Mainkan satu set sampai selesai dengan bot sederhana (hanya single: mainkan kartu terkecil yang menang, kalau tidak bisa skip). */

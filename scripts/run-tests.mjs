@@ -57,6 +57,7 @@ const DEFAULT_SUITES = [
   be('auth-routes', 'auth-routes.sim.js'),
   be('join-events', 'join-events.sim.js'),
   be('engine-invariants', 'engine-invariants.sim.js'),
+  be('game-phases', 'game-phases.sim.js'),
   {
     name: 'backend:jest', cwd: 'backend', cmd: ['node', 'node_modules/jest/bin/jest.js'],
     requires: [{ type: 'file', path: 'node_modules/jest/bin/jest.js', reason: 'jest belum terpasang: jalankan "npm install" di folder backend' }],
@@ -68,6 +69,10 @@ const DEFAULT_SUITES = [
   fe('logout-room', ['node', 'tests/logout-room/run.mjs']),
   fe('server-errors', ['node', 'tests/server-errors/run.mjs']),
   fe('player-names', ['node', 'tests/player-names/run.mjs']),
+  fe('game-phase', ['node', 'tests/game-phase/run.mjs']),
+  fe('phase-store', ['node', 'tests/phase-store/main.mjs']),
+  fe('phase-view', ['node', 'tests/phase-view/run.mjs']),
+  fe('parity', ['node', 'tests/parity/run.mjs']),
   feBash('combo-ui'),
   feBash('kick-ui'),
   feBash('lobby-ui'),

@@ -157,7 +157,7 @@ function startSet(code) {
   room.setScores = Object.fromEntries(playerIds.map(id => [id, 0]));
   room.gameHistory = [];
   room.setResult   = null;
-  room.intermission = false;
+  room.intermission = true;   // the first game is held (countdown + dealing) until endIntermission() when `game_started` is sent
   room.currentGame = GameEngine.initGame(playerIds, 1, null);
 
   store.insertSet(setId, room.id);
@@ -257,7 +257,7 @@ function _handleGameOver(room, event) {
       nextNum,
       event.winnerId,
     );
-    room.intermission = true;   // released by endIntermission() when `game_started` is sent
+    room.intermission = true;   // released by endIntermission() when `game_started` is sent (after the score gap, countdown and dealing)
     event.nextGame  = nextNum;
     event.nextFirst = event.winnerId;
   }

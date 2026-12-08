@@ -8,10 +8,14 @@ import {
 } from '../utils/session'
 import { messageForKickError } from '../utils/kick'
 import { messageForServerError } from '../utils/serverErrors'
+import { ENDING_MS, FINAL_VIEW_MS } from '../utils/gamePhase'
 
 const SERVER = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001'
 
 let socketSingleton = null
+// ending → score step of the phase after a game (one timer; the reducer ignores a late firing).
+let scoreTimer = null
+const clearScoreTimer = () => { if (scoreTimer) { clearTimeout(scoreTimer); scoreTimer = null } }
 
 function debugLog(action, details = {}) {
   console.info(`[MARTIL ${new Date().toISOString()}] ${action}`, details)
@@ -191,13 +195,28 @@ export function useSocket() {
     })
 
     // ── Game events ────────────────────────────────────────────────
+    // Held back by the store while the screen shows the end of the old game or the countdown (see receiveGameState).
     s.on('game_state', (state) => {
-      setRoomInfo(state)
-      if (state.game) setGameState(state.game)
+      useGameStore.getState().receiveGameState(state)
+    })
+
+    // Start sequence of a game (server: gameFlow.beginGame): the table is shown from the countdown on, not only at game_started.
+    s.on('game_countdown', (d) => {
+      clearScoreTimer()
+      useGameStore.getState().dispatchPhase({ type: 'COUNTDOWN', gameNumber: d.gameNumber, durationMs: d.durationMs })
+      navigate('/game')
+    })
+    s.on('game_dealing', (d) => {
+      useGameStore.getState().dispatchPhase({ type: 'DEALING', gameNumber: d.gameNumber, durationMs: d.durationMs, sortMs: d.sortMs })
     })
 
     s.on('game_started', (data) => {
+      clearScoreTimer()
+      const st = useGameStore.getState()
       pushEvent({ type: 'game_started', ...data })
+      st.dispatchPhase({ type: 'STARTED', gameNumber: data.gameNumber })
+      st.markPass({ type: 'game_started' })
+      st.setLastPlay(null)
       setCurrentTurn(data.currentTurn)
       navigate('/game')
     })
@@ -206,26 +225,44 @@ export function useSocket() {
       setCurrentTurn(currentTurn)
     })
 
-    s.on('cards_played',         (d) => pushEvent({ type: 'cards_played', ...d }))
-    s.on('player_skipped',       (d) => pushEvent({ type: 'player_skipped', ...d }))
-    s.on('auto_skipped',         (d) => pushEvent({ type: 'auto_skipped', ...d }))
-    s.on('rally_ended',          (d) => pushEvent({ type: 'rally_ended', ...d }))
+    s.on('cards_played', (d) => {
+      pushEvent({ type: 'cards_played', ...d })
+      useGameStore.getState().setLastPlay({ playerId: d.playerId, combo: d.combo })
+    })
+    s.on('player_skipped', (d) => {
+      pushEvent({ type: 'player_skipped', ...d })
+      useGameStore.getState().markPass({ type: 'player_skipped', playerId: d.playerId })
+    })
+    s.on('auto_skipped', (d) => {
+      pushEvent({ type: 'auto_skipped', ...d })
+      useGameStore.getState().markPass({ type: 'auto_skipped', playerId: d.playerId })
+    })
+    s.on('rally_ended', (d) => {
+      pushEvent({ type: 'rally_ended', ...d })
+      useGameStore.getState().markPass({ type: 'rally_ended' })
+    })
     s.on('player_disconnected',  (d) => pushEvent({ type: 'player_disconnected', ...d }))
     s.on('player_reconnected',   (d) => pushEvent({ type: 'player_reconnected', ...d }))
 
+    // The game ended: WIN mark and the last cards stay (ending), then the provisional scoreboard (score). game_state for the next
+    // game follows with the countdown and is held until then.
     s.on('game_over', (data) => {
       pushEvent({ type: 'game_over', ...data })
-      // game_state will follow with updated hands
+      useGameStore.getState().dispatchPhase({ type: 'GAME_OVER', winnerId: data.winnerId, scores: data.scores, setScores: data.setScores })
+      clearScoreTimer()
+      scoreTimer = setTimeout(() => { scoreTimer = null; useGameStore.getState().dispatchPhase({ type: 'SCORE' }) }, ENDING_MS)
     })
 
     s.on('set_over', (data) => {
       debugLog('SET_OVER_RECEIVED', { rankingsCount: data?.rankings?.length })
       setSetResult(data)
+      useGameStore.getState().dispatchPhase({ type: 'SET_OVER' })
       pushEvent({ type: 'set_over', ...data })
+      // The last game keeps its ending and scoreboard on the table first (FINAL_VIEW_MS), then the Result page.
       setTimeout(() => {
         // Jangan menimpa navigasi jika pemain sudah berhasil meninggalkan room.
         if (useGameStore.getState().setResult === data) navigate('/result')
-      }, 2000)
+      }, FINAL_VIEW_MS)
     })
 
     s.on('room_left', (data) => {
@@ -285,6 +322,7 @@ export function useSocket() {
     return () => {
       debugLog('SOCKET_OWNER_CLEANUP', { socketId: s.id })
       clearWatchdog()
+      clearScoreTimer()
       if (typeof s.removeAllListeners === 'function') s.removeAllListeners()
       else s.off()
       s.disconnect()

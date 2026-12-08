@@ -1,7 +1,7 @@
 'use strict';
 /**
- * H4 — protection during the ~5 s gap between two games (real socketHandler.js + roomManager.js + engine.js,
- * fake Socket.IO; the 5 s and 30 s timers are captured so the test decides when they fire).
+ * H4 — protection during the gap between two games (score gap, countdown, dealing) (real socketHandler.js + roomManager.js + engine.js,
+ * fake Socket.IO; the score-gap and 30 s timers are captured; countdown and dealing run at once through the helper so the test decides when they fire).
  *   npm run test:intermission      (from the backend folder)
  *
  * Before the fix, the next game's state already existed during the gap, so the server accepted
@@ -18,13 +18,14 @@ const path = require('path');
 const { assert, rm, setup, newRoom, runTests, advance } = require('./helpers/sim');
 const { TURN_TIMEOUT_MS } = require(path.join('..', 'src', 'game', 'engine.js'));
 
-// Installed AFTER the helper (whose wrapper turns 5 s into setImmediate) so this layer sees 5 s first.
-const gapCallbacks = [];                     // pending 5 s intermission callbacks
+// Installed AFTER the helper (whose wrapper turns the score gap into setImmediate) so this layer sees the score gap first. Countdown and dealing fall through to the helper, which runs them at once.
+const gapCallbacks = [];                     // pending score-gap callbacks (end of the gap = score gap + countdown + dealing)
 const turnTimers = [];                       // every 30 s turn timer: { fn, cleared, fired }
+const { SCORE_GAP_MS, GAME_GAP_MS } = require('../src/constants.js');
 const prevSetTimeout = global.setTimeout;
 const prevClearTimeout = global.clearTimeout;
 global.setTimeout = (fn, ms, ...a) => {
-  if (ms === 5000) { const t = { fn, gap: true }; gapCallbacks.push(t); return t; }
+  if (ms === SCORE_GAP_MS) { const t = { fn, gap: true }; gapCallbacks.push(t); return t; }
   if (ms === TURN_TIMEOUT_MS) { const t = { fn, cleared: false, fired: false }; turnTimers.push(t); return t; }
   return prevSetTimeout(fn, ms, ...a);
 };
@@ -33,7 +34,7 @@ global.clearTimeout = (h) => {
   return prevClearTimeout(h);
 };
 const pendingTurnTimers = () => turnTimers.filter(t => !t.cleared && !t.fired);
-/** Let the 5 s gap end now. */
+/** Let the gap end now (score gap, countdown and dealing all complete). */
 const endGap = () => { const t = gapCallbacks.shift(); assert.ok(t, 'tidak ada callback jeda yang menunggu'); t.fn(); };
 
 const tests = [];
@@ -108,7 +109,7 @@ test('jeda berakhir: game_started untuk semua, timer 30 dtk terpasang, jam gilir
   const g = liveGame();
   g.finishGame();
   inGap(g);
-  advance(5000);                                      // the gap really lasts ~5 s on the (simulated) clock
+  advance(GAME_GAP_MS);                               // the gap really lasts GAME_GAP_MS on the (simulated) clock
   // Freeze the clock while the gap ends so the turn clock can be compared EXACTLY. (Comparing with a later Date.now()
   // was flaky: the real clock keeps ticking, so a millisecond rollover between the two reads failed the test.)
   const realNow = Date.now;

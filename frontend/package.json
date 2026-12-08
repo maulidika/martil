@@ -10,7 +10,11 @@
     "test": "node ../scripts/run-tests.mjs --only frontend",
     "test:sync": "node tests/sync.sim/main.mjs",
     "test:server-errors": "node tests/server-errors/run.mjs",
-    "test:names": "node tests/player-names/run.mjs"
+    "test:names": "node tests/player-names/run.mjs",
+    "test:game-phase": "node tests/game-phase/run.mjs",
+    "test:phase-store": "node tests/phase-store/main.mjs",
+    "test:phase-view": "node tests/phase-view/run.mjs",
+    "test:parity": "node tests/parity/run.mjs"
   },
   "dependencies": {
     "react": "^18.2.0",

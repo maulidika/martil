@@ -18,12 +18,13 @@ const path = require('path');
 const { TURN_TIMEOUT_MS } = require(path.join('..', 'src', 'game', 'engine.js'));
 const { assert, rm, setup, uid, runTests } = require('./helpers/sim');
 
-// Installed AFTER the helper (whose wrapper turns the 5 s gap into setImmediate): this layer decides when the gap ends.
+// Installed AFTER the helper (whose wrapper turns the score gap into setImmediate; countdown and dealing run at once): this layer decides when the gap ends.
 const gapCallbacks = [];
+const { SCORE_GAP_MS } = require('../src/constants.js');
 const prevSetTimeout = global.setTimeout;
 const prevClearTimeout = global.clearTimeout;
 global.setTimeout = (fn, ms, ...a) => {
-  if (ms === 5000) { const t = { fn, fake: true }; gapCallbacks.push(t); return t; }
+  if (ms === SCORE_GAP_MS) { const t = { fn, fake: true }; gapCallbacks.push(t); return t; }
   if (ms === TURN_TIMEOUT_MS) return { fn, fake: true };           // turn timers are irrelevant here
   return prevSetTimeout(fn, ms, ...a);
 };

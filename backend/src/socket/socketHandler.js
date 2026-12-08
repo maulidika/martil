@@ -5,7 +5,7 @@ const rm = require('../rooms/roomManager');
 const { readPayload, emitRejection, normalizeRoomCode } = require('./payload');
 const { debugLog } = require('./debugLog');
 const outgoing = require('./outgoing');
-const { startTimer, clearTimer, handleGameOver, emitPrivateStates, broadcastRoomEvents, startSweeper } = require('./gameFlow');
+const { startTimer, clearTimer, handleGameOver, beginGame, emitPrivateStates, broadcastRoomEvents, startSweeper } = require('./gameFlow');
 
 /**
  * Register an event handler that can never throw into Socket.IO. Payload guards (readPayload)
@@ -199,10 +199,8 @@ module.exports = function registerSocketHandlers(io, opts = {}) {
       const result = rm.startSet(roomCode);
       if (!result.ok) return socket.emit('error', { code: result.error });
 
-      emitPrivateStates(io, roomCode, result.room);
-      io.to(roomCode).emit('game_started', outgoing.gameStarted(1, result.room));
-
-      startTimer(io, roomCode);
+      // The first game is held too: countdown, dealing, then game_started and the turn timer (gameFlow.beginGame).
+      beginGame(io, roomCode, 1);
     });
 
     // ── play_cards ─────────────────────────────────────────────────────────

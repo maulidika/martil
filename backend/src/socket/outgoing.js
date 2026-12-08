@@ -7,11 +7,19 @@
  * Pure functions: they read their arguments and never change them.
  */
 
+const { COUNTDOWN_MS, DEALING_MS, SORT_MS } = require('../constants');
+
 /** After the turn moved: who is up now. */
 const turnChanged = (room) => ({ currentTurn: room.currentGame.currentTurn });
 
 /** A rally ended (everyone else skipped): who leads the next one. */
 const rallyEnded = (event) => ({ nextPlayer: event.nextPlayer });
+
+/** The 3-2-1 countdown of a game starts (the game is held: plays are rejected with GAME_STARTING until game_started). */
+const gameCountdown = (gameNumber) => ({ gameNumber, durationMs: COUNTDOWN_MS });
+
+/** The cards are being dealt: `durationMs` for the whole phase, the hands sort during its last `sortMs`. */
+const gameDealing = (gameNumber) => ({ gameNumber, durationMs: DEALING_MS, sortMs: SORT_MS });
 
 /** A game started (the first one of a Set, or the next one after the gap). */
 const gameStarted = (gameNumber, room) => ({ gameNumber, currentTurn: room.currentGame.currentTurn });
@@ -39,4 +47,4 @@ const setOver = (event) => ({
   profiles:    event.profiles,
 });
 
-module.exports = { turnChanged, rallyEnded, gameStarted, cardsPlayed, playerSkipped, autoSkipped, gameOver, setOver };
+module.exports = { turnChanged, rallyEnded, gameCountdown, gameDealing, gameStarted, cardsPlayed, playerSkipped, autoSkipped, gameOver, setOver };

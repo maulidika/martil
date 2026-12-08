@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { INITIAL_PHASE, phaseReducer, holdsGameState } from '../utils/gamePhase'
+import { nextPassed } from '../utils/lanes'
 
 // Auth harus disimpan per-tab. localStorage dibagi oleh semua tab pada
 // origin yang sama, sehingga login akun A di tab lain bisa menimpa akun ini.
@@ -12,6 +14,10 @@ const stored = (key, fallback = null) => {
   try { return JSON.parse(sessionStorage.getItem(key)) ?? fallback }
   catch { return fallback }
 }
+
+// What the game screen keeps besides the server snapshot (phase between games, a held game_state, Pass marks, the last cards played).
+// Every action that clears the room or the game puts these back too.
+const FRESH_PHASE_STATE = { phase: INITIAL_PHASE, pendingGameState: null, passed: [], lastPlay: null }
 
 export const useGameStore = create((set, get) => ({
   // ── Auth ────────────────────────────────────────────────────────
@@ -29,6 +35,7 @@ export const useGameStore = create((set, get) => ({
     set({
       user: null, token: null, roomCode: null, roomInfo: null, gameState: null,
       currentTurn: null, selectedIds: [], setResult: null, events: [],
+      ...FRESH_PHASE_STATE,
       connected: false, sync: 'ok', syncMessage: null, notice: null,
       restricted: false, restrictedModalOpen: false,
     })
@@ -71,6 +78,7 @@ export const useGameStore = create((set, get) => ({
     gameState: state.game ?? null,
     currentTurn: state.game?.currentTurn ?? null,
     selectedIds: [],
+    ...FRESH_PHASE_STATE,
     setResult: (state.view === 'result' || state.status === 'done') ? (state.setResult ?? null) : null,
     restricted: !!state.restricted,
     restrictedModalOpen: false,
@@ -86,6 +94,7 @@ export const useGameStore = create((set, get) => ({
     selectedIds: [],
     setResult: null,
     events: [],
+    ...FRESH_PHASE_STATE,
     restricted: false,
     restrictedModalOpen: false,
     error: null,
@@ -98,6 +107,7 @@ export const useGameStore = create((set, get) => ({
     selectedIds: [],
     setResult: null,
     events: [],
+    ...FRESH_PHASE_STATE,
     restricted: false,
     restrictedModalOpen: false,
     error: null,
@@ -116,6 +126,32 @@ export const useGameStore = create((set, get) => ({
     currentTurn: id,
     gameState: s.gameState ? { ...s.gameState, currentTurn: id } : s.gameState,
   })),
+
+  // ── Game phase (countdown / dealing / ending / score; see utils/gamePhase.js) ──────────────
+  phase: INITIAL_PHASE,
+  // game_state that arrived while the screen still shows the end of the old game or the countdown. The newest one is applied as
+  // soon as the phase no longer holds it (dealing or playing); until then the table keeps showing the old game.
+  pendingGameState: null,
+  passed: [],        // players with a Pass mark (player_skipped / auto_skipped), cleared by rally_ended and game_started
+  lastPlay: null,    // { playerId, combo } from the latest cards_played: the winning cards stay on the table when a game ends
+  dispatchPhase: (action) => set((s) => {
+    const phase = phaseReducer(s.phase, { now: Date.now(), ...action })
+    if (phase === s.phase) return {}
+    const held = s.pendingGameState
+    if (!held || holdsGameState(phase.phase)) return { phase }
+    return { phase, pendingGameState: null, roomInfo: held, gameState: held.game ?? s.gameState, currentTurn: held.game?.currentTurn ?? s.currentTurn }
+  }),
+  /** A game_state from the server: applied at once, or held while the phase holds it. */
+  receiveGameState: (state) => set((s) => {
+    if (holdsGameState(s.phase.phase)) return { pendingGameState: state }
+    return { roomInfo: state, ...(state.game ? { gameState: state.game, currentTurn: state.game.currentTurn ?? null } : {}) }
+  }),
+  /** Update the Pass marks for an event ({ type, playerId }); no state change when the list stays the same. */
+  markPass: (ev) => set((s) => {
+    const passed = nextPassed(s.passed, ev)
+    return passed === s.passed ? {} : { passed }
+  }),
+  setLastPlay: (lastPlay) => set({ lastPlay }),
 
   // ── Card selection ──────────────────────────────────────────────
   selectedIds: [],

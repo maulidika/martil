@@ -122,7 +122,7 @@ martil-main/
 │   │   │   └── engine.test.js   ← uji Jest untuk perilaku rally/skip
 │   │   ├── rooms/roomManager.js ← Room, set, game, reconnect, Kick (state di memori; SQL lewat db/roomStore.js)
 │   │   ├── socket/socketHandler.js ← semua event Socket.IO: memutuskan kapan alur game dipanggil
-│   │   ├── socket/gameFlow.js   ← timer giliran (auto-skip), jeda antar-game, game over, state privat per pemain, sweeper berkala
+│   │   ├── socket/gameFlow.js   ← timer giliran (auto-skip), urutan mulai game (hitung mundur, pembagian, `game_started`), jeda antar-game, game over, state privat per pemain, sweeper berkala
 │   │   ├── socket/outgoing.js   ← bentuk payload event game yang dikirim ke klien (satu tempat per bentuk)
 │   │   ├── socket/debugLog.js   ← satu baris log server `[MARTIL <waktu>] AKSI { detail }`
 │   │   └── socket/payload.js    ← guard bentuk payload event Socket.IO dan normalisasi kode Room
@@ -214,8 +214,8 @@ Login ──► Homepage ──create_room / join_room──► Room ──start
 
 Aturan alur:
 - Set dimulai oleh Host dan butuh **tepat 4 pemain** yang semuanya sudah berada di Room (`inRoom`).
-- Game pertama dimulai oleh pemegang 3♠; game berikutnya dimulai oleh pemenang game sebelumnya. Antar-game ada jeda 5 detik sebelum game berikutnya diumumkan (`game_started`); selama jeda itu `play_cards` dan `skip_turn` ditolak dengan `GAME_STARTING`, dan timer giliran belum berjalan.
-- Setelah game terakhir, klien pindah ke Result sekitar 2 detik setelah `set_over`.
+- Game pertama dimulai oleh pemegang 3♠; game berikutnya dimulai oleh pemenang game sebelumnya. Setiap game dimulai dengan urutan `game_countdown` (3 detik) → `game_dealing` (5 detik; kartu dibagi, 1 detik terakhir tangan mengurut) → `game_started`: game pertama Set menunggu 8 detik setelah `start_game`, game berikutnya 13,5 detik setelah `game_over` (5,5 detik WIN dan papan skor sementara, lalu urutan yang sama). Selama itu `play_cards` dan `skip_turn` ditolak dengan `GAME_STARTING`, dan timer giliran baru berjalan setelah `game_started`.
+- Setelah game terakhir, meja menampilkan WIN dan skor akhir, lalu klien pindah ke Result sekitar 5,5 detik setelah `set_over`.
 - Di Result: **Back to Room** (`return_to_room`) tetap menjadi anggota Room dan mereset Room ke status menunggu; **Back to Menu Utama** (`leave_room`) keluar dari Room.
 - `leave_room` dan `return_to_room` ditolak saat game berjalan (`GAME_IN_PROGRESS`).
 - Room berstatus selesai yang punya kursi kosong tetap bisa dimasuki pemain baru (Room kembali ke status menunggu).
@@ -327,7 +327,7 @@ Koneksi memakai token JWT di handshake (`auth.token`); tanpa token valid koneksi
 | Sesi | `session_restored`, `session_none`, `session_replaced` |
 | Room | `room_created`, `room_updated`, `room_left`, `room_returned`, `return_room_error`, `leave_room_error` |
 | Kick | `kicked`, `kicked_from_result`, `kick_done` (konfirmasi untuk Host; klien tidak mendengarkannya dan mengikuti `room_updated`), `kick_error` |
-| Game | `game_started`, `game_state` (kartu pribadi tiap pemain), `turn_changed`, `cards_played`, `player_skipped`, `auto_skipped`, `rally_ended`, `game_over`, `set_over` |
+| Game | `game_countdown`, `game_dealing`, `game_started`, `game_state` (kartu pribadi tiap pemain), `turn_changed`, `cards_played`, `player_skipped`, `auto_skipped`, `rally_ended`, `game_over`, `set_over` |
 | Koneksi pemain lain | `player_disconnected`, `player_reconnected` |
 | Umum | `error` `{code}` |
 
@@ -347,7 +347,7 @@ Kartu lawan tidak pernah dikirim: tiap pemain menerima `game_state` pribadi (kar
 
 **Timer giliran.** `play_cards` dan `skip_turn` divalidasi dulu; timer hanya diganti setelah aksi diterima. Aksi yang ditolak (dari siapa pun) tidak mengubah timer.
 
-**Jeda antar-game.** Dari akhir sebuah game sampai `game_started` dikirim, `play_cards` dan `skip_turn` dijawab `GAME_STARTING` (juga untuk pemain yang bukan gilirannya), auto-skip tidak berjalan, dan resume sesi tidak mengakhiri jeda.
+**Jeda dan urutan mulai game.** Dari awal sebuah game (`start_game` untuk game pertama, `game_over` untuk berikutnya) sampai `game_started` dikirim, `play_cards` dan `skip_turn` dijawab `GAME_STARTING` (juga untuk pemain yang bukan gilirannya), auto-skip tidak berjalan, dan resume sesi tidak mengakhiri jeda. Urutan: `game_countdown {gameNumber, durationMs}`; setelah `COUNTDOWN_MS` (3000) `game_dealing {gameNumber, durationMs, sortMs}` disusul `game_state` pribadi (tangan yang sedang dibagi); setelah `DEALING_MS` (5000) `game_state` segar dan `game_started`, lalu timer giliran jalan. Antar-game urutan ini didahului `SCORE_GAP_MS` (5500) setelah `game_over`. Nilai ada di `backend/src/constants.js`; klien menahan `game_state` selama fase `ending`, `score`, dan `countdown` (`frontend/src/utils/gamePhase.js`) supaya meja lama tetap tampil sampai pembagian.
 
 **Kode error yang dikirim server lewat Socket.IO:**
 

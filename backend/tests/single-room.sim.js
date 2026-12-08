@@ -17,12 +17,13 @@
 const { TURN_TIMEOUT_MS } = require('../src/game/engine.js');
 const { assert, rm, setup, newRoom, uid, advance, runTests } = require('./helpers/sim');
 
-// Installed AFTER the helper: this layer decides when the 5 s gap between games ends (needed to finish sets).
+// Installed AFTER the helper: this layer decides when the gap between games ends (needed to finish sets).
 const gapCallbacks = [];
+const { SCORE_GAP_MS } = require('../src/constants.js');
 const prevSetTimeout = global.setTimeout;
 const prevClearTimeout = global.clearTimeout;
 global.setTimeout = (fn, ms, ...a) => {
-  if (ms === 5000) { const t = { fn, fake: true }; gapCallbacks.push(t); return t; }
+  if (ms === SCORE_GAP_MS) { const t = { fn, fake: true }; gapCallbacks.push(t); return t; }
   if (ms === TURN_TIMEOUT_MS) return { fn, fake: true };
   return prevSetTimeout(fn, ms, ...a);
 };

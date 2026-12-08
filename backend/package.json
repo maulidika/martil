@@ -34,7 +34,8 @@
     "test:outgoing": "node tests/outgoing.sim.js",
     "test:authroutes": "node tests/auth-routes.sim.js",
     "test:joinevents": "node tests/join-events.sim.js",
-    "test:engineinv": "node tests/engine-invariants.sim.js"
+    "test:engineinv": "node tests/engine-invariants.sim.js",
+    "test:phases": "node tests/game-phases.sim.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
