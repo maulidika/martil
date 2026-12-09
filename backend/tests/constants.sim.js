@@ -32,10 +32,10 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
 // ── the values and the single source ─────────────────────────────────────────────────────────────────
-test('nilai konstanta (perubahan disengaja harus mengubah tes ini): 4 pemain, kode 6, pilihan 3/4/5, default 4, timer 30 dtk, urutan mulai game 3000/5000/1000, jeda skor 5500, 8000 dan 13500', () => {
+test('nilai konstanta (perubahan disengaja harus mengubah tes ini): 4 pemain, kode 6, pilihan 3/4/5, default 4, timer 30 dtk, urutan mulai game 4000/1200/4700/200, jeda skor 8500, 9900 dan 18400', () => {
   assert.deepEqual({ ...C, ALLOWED_MAX_GAMES: [...C.ALLOWED_MAX_GAMES] }, {
     PLAYERS_PER_ROOM: 4, ROOM_CODE_LENGTH: 6, ALLOWED_MAX_GAMES: [3, 4, 5], DEFAULT_MAX_GAMES: 4, TURN_TIMEOUT_MS: 30000,
-    COUNTDOWN_MS: 3000, DEALING_MS: 5000, SORT_MS: 1000, SCORE_GAP_MS: 5500, FIRST_GAME_DELAY_MS: 8000, GAME_GAP_MS: 13500,
+    COUNTDOWN_MS: 4000, TABLE_EMPTY_MS: 1200, DEALING_AT_MS: 5200, DEALING_MS: 4700, SORT_MS: 200, SCORE_GAP_MS: 8500, FIRST_GAME_DELAY_MS: 9900, GAME_GAP_MS: 18400,
   });
   assert.ok(C.ALLOWED_MAX_GAMES.includes(C.DEFAULT_MAX_GAMES), 'default harus salah satu pilihan');
 });

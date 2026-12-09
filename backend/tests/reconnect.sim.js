@@ -37,13 +37,13 @@ let offsetMs = 0;
 Date.now = () => realNow() + offsetMs;
 const advance = (ms) => { offsetMs += ms; };
 
-// Urutan mulai game (beginGame: COUNTDOWN_MS lalu DEALING_MS) dijalankan sinkron di harness ini, seperti di helpers/sim.js:
+// Urutan mulai game (beginGame: DEALING_AT_MS lalu DEALING_MS) dijalankan sinkron di harness ini, seperti di helpers/sim.js:
 // tes reconnect menguji pemulihan sesi, bukan jeda mulai game (itu dicakup game-phases.sim.js dan intermission.sim.js).
-const { COUNTDOWN_MS, DEALING_MS, SCORE_GAP_MS } = require(path.join(SRC, 'constants.js'));
+const { DEALING_AT_MS, DEALING_MS, SCORE_GAP_MS } = require(path.join(SRC, 'constants.js'));
 const realSetTimeout = global.setTimeout;
 global.setTimeout = (fn, ms, ...a) => {
   if (ms === SCORE_GAP_MS) return setImmediate(fn, ...a);
-  if (ms === COUNTDOWN_MS || ms === DEALING_MS) { fn(...a); return { ref() {}, unref() {} }; }
+  if (ms === DEALING_AT_MS || ms === DEALING_MS) { fn(...a); return { ref() {}, unref() {} }; }
   return realSetTimeout(fn, ms, ...a);
 };
 

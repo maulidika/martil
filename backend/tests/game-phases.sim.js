@@ -18,7 +18,7 @@ const flow = require('../src/socket/gameFlow');
 const outgoing = require('../src/socket/outgoing');
 
 // Installed AFTER the helper, so this layer sees the real delays first and nothing fires until the test says so.
-const WATCHED = [C.COUNTDOWN_MS, C.DEALING_MS, C.SCORE_GAP_MS, C.TURN_TIMEOUT_MS];
+const WATCHED = [C.DEALING_AT_MS, C.DEALING_MS, C.SCORE_GAP_MS, C.TURN_TIMEOUT_MS];
 let timers = [];
 const prevSetTimeout = global.setTimeout;
 const prevClearTimeout = global.clearTimeout;
@@ -71,44 +71,47 @@ function fresh({ start = true } = {}) {
 const names = (c) => c.socket.inbox.map((m) => m.ev);
 
 // ── the numbers ──────────────────────────────────────────────────────────────────────────────────────
-test('angka: hitung mundur 3 dtk, pembagian 5 dtk (1 dtk terakhir mengurutkan), 8 dtk di game pertama, 13,5 dtk antar-game', () => {
-  assert.equal(C.COUNTDOWN_MS, 3000);
-  assert.equal(C.DEALING_MS, 5000);
-  assert.equal(C.SORT_MS, 1000);
-  assert.equal(C.SCORE_GAP_MS, 5500);
-  assert.equal(C.FIRST_GAME_DELAY_MS, 8000);
-  assert.equal(C.GAME_GAP_MS, 13_500);
-  assert.equal(C.FIRST_GAME_DELAY_MS, C.COUNTDOWN_MS + C.DEALING_MS);
+test('angka (diukur dari video acuan): hitung mundur 4 dtk, meja kosong 1,2 dtk, pembagian 4,7 dtk (200 ms terakhir urut), 9,9 dtk di game pertama, 18,4 dtk antar-game', () => {
+  assert.equal(C.COUNTDOWN_MS, 4000);
+  assert.equal(C.TABLE_EMPTY_MS, 1200);
+  assert.equal(C.DEALING_AT_MS, 5200);
+  assert.equal(C.DEALING_MS, 4700);
+  assert.equal(C.SORT_MS, 200);
+  assert.equal(C.SCORE_GAP_MS, 8500);
+  assert.equal(C.FIRST_GAME_DELAY_MS, 9900);
+  assert.equal(C.GAME_GAP_MS, 18_400);
+  assert.equal(C.DEALING_AT_MS, C.COUNTDOWN_MS + C.TABLE_EMPTY_MS);
+  assert.equal(C.FIRST_GAME_DELAY_MS, C.COUNTDOWN_MS + C.TABLE_EMPTY_MS + C.DEALING_MS);
   assert.equal(C.GAME_GAP_MS, C.SCORE_GAP_MS + C.FIRST_GAME_DELAY_MS);
   assert.ok(C.SORT_MS < C.DEALING_MS, 'pengurutan harus muat di dalam pembagian');
   assert.equal(flow.INTERMISSION_MS, C.GAME_GAP_MS);
 });
 
 test('builder: game_countdown dan game_dealing membawa durasi dari konstanta', () => {
-  assert.deepEqual(outgoing.gameCountdown(3), { gameNumber: 3, durationMs: 3000 });
-  assert.deepEqual(outgoing.gameDealing(3), { gameNumber: 3, durationMs: 5000, sortMs: 1000 });
+  assert.deepEqual(outgoing.gameCountdown(3), { gameNumber: 3, durationMs: 4000 });
+  assert.deepEqual(outgoing.gameDealing(3), { gameNumber: 3, durationMs: 4700, sortMs: 200 });
 });
 
 // ── first game ───────────────────────────────────────────────────────────────────────────────────────
 test('game pertama: start_game hanya mengirim game_countdown; game ditahan, tanpa kartu, tanpa timer giliran', () => {
   const g = fresh();
   for (const c of g.clients) {
-    assert.deepEqual(c.all('game_countdown'), [{ gameNumber: 1, durationMs: 3000 }]);
+    assert.deepEqual(c.all('game_countdown'), [{ gameNumber: 1, durationMs: 4000 }]);
     for (const ev of ['game_dealing', 'game_started', 'game_state', 'turn_changed']) assert.equal(c.all(ev).length, 0, ev);
   }
   assert.equal(rm.getRoom(g.code).status, 'playing');
   assert.equal(rm.getRoom(g.code).intermission, true);
-  assert.deepEqual(pendingSequence(), [C.COUNTDOWN_MS]);
+  assert.deepEqual(pendingSequence(), [C.DEALING_AT_MS]);
   assert.equal(pendingTurnTimers().length, 0, 'timer giliran belum boleh jalan');
   g.assertHeld();
 });
 
 test('game pertama: setelah hitung mundur, game_dealing lalu game_state (13 kartu milik sendiri); masih ditahan', () => {
   const g = fresh();
-  fire(C.COUNTDOWN_MS);
+  fire(C.DEALING_AT_MS);
   const hands = g.clients.map((c) => c.last('game_state').game.myHand.map((x) => x.id));
   for (const [i, c] of g.clients.entries()) {
-    assert.deepEqual(c.all('game_dealing'), [{ gameNumber: 1, durationMs: 5000, sortMs: 1000 }]);
+    assert.deepEqual(c.all('game_dealing'), [{ gameNumber: 1, durationMs: 4700, sortMs: 200 }]);
     assert.equal(c.all('game_state').length, 1);
     assert.equal(hands[i].length, 13);
     assert.ok(c.last('game_state').game.opponents.every((o) => o.cardCount === 13));
@@ -123,7 +126,7 @@ test('game pertama: setelah hitung mundur, game_dealing lalu game_state (13 kart
 
 test('game pertama: setelah pembagian, game_started, jam giliran segar, timer 30 dtk baru terpasang, aksi sah diterima', () => {
   const g = fresh();
-  fire(C.COUNTDOWN_MS); fire(C.DEALING_MS);
+  fire(C.DEALING_AT_MS); fire(C.DEALING_MS);
   const turn = g.game().currentTurn;
   for (const c of g.clients) {
     assert.deepEqual(c.last('game_started'), { gameNumber: 1, currentTurn: turn });
@@ -140,22 +143,22 @@ test('game pertama: setelah pembagian, game_started, jam giliran segar, timer 30
   assert.equal(me.all('cards_played').length, 1);
 });
 
-test('game pertama: jarak antara start_game dan game_started persis 8 dtk (3 + 5)', () => {
+test('game pertama: jarak antara start_game dan game_started persis 9,9 dtk (4 + 1,2 + 4,7)', () => {
   const g = fresh({ start: false });
   const mark = timers.length;
   g.clients[0].emit('start_game', { roomCode: g.code });
-  assert.equal(scheduledSince(mark), C.COUNTDOWN_MS);
-  fire(C.COUNTDOWN_MS);
-  assert.equal(scheduledSince(mark), C.COUNTDOWN_MS + C.DEALING_MS);
+  assert.equal(scheduledSince(mark), C.DEALING_AT_MS);
+  fire(C.DEALING_AT_MS);
+  assert.equal(scheduledSince(mark), C.DEALING_AT_MS + C.DEALING_MS);
   assert.equal(scheduledSince(mark), C.FIRST_GAME_DELAY_MS);
   fire(C.DEALING_MS);
-  assert.equal(scheduledSince(mark), 8000, 'tidak ada jeda tambahan setelah game_started');
+  assert.equal(scheduledSince(mark), 9900, 'tidak ada jeda tambahan setelah game_started');
 });
 
 // ── following games ──────────────────────────────────────────────────────────────────────────────────
-test('antar-game: game_over, lalu 5,5 dtk, hitung mundur, pembagian, game_started (13,5 dtk), timer giliran hanya setelahnya', () => {
+test('antar-game: game_over, lalu 8,5 dtk, hitung mundur, meja kosong, pembagian, game_started (18,4 dtk), timer giliran hanya setelahnya', () => {
   const g = fresh();
-  fire(C.COUNTDOWN_MS); fire(C.DEALING_MS);
+  fire(C.DEALING_AT_MS); fire(C.DEALING_MS);
   const mark = timers.length;
   g.clients.forEach((c) => c.clear());
   g.finishGame();
@@ -168,13 +171,13 @@ test('antar-game: game_over, lalu 5,5 dtk, hitung mundur, pembagian, game_starte
   g.assertHeld();
 
   fire(C.SCORE_GAP_MS);
-  for (const c of g.clients) assert.deepEqual(c.all('game_countdown'), [{ gameNumber: 2, durationMs: 3000 }]);
-  assert.deepEqual(pendingSequence(), [C.COUNTDOWN_MS]);
+  for (const c of g.clients) assert.deepEqual(c.all('game_countdown'), [{ gameNumber: 2, durationMs: 4000 }]);
+  assert.deepEqual(pendingSequence(), [C.DEALING_AT_MS]);
   g.assertHeld();
 
-  fire(C.COUNTDOWN_MS);
+  fire(C.DEALING_AT_MS);
   for (const c of g.clients) {
-    assert.deepEqual(c.all('game_dealing'), [{ gameNumber: 2, durationMs: 5000, sortMs: 1000 }]);
+    assert.deepEqual(c.all('game_dealing'), [{ gameNumber: 2, durationMs: 4700, sortMs: 200 }]);
     assert.equal(c.last('game_state').game.myHand.length, 13);
     assert.equal(c.all('game_started').length, 0);
   }
@@ -185,25 +188,25 @@ test('antar-game: game_over, lalu 5,5 dtk, hitung mundur, pembagian, game_starte
   const turn = g.game().currentTurn;
   for (const c of g.clients) assert.deepEqual(c.last('game_started'), { gameNumber: 2, currentTurn: turn });
   assert.equal(pendingTurnTimers().length, 1);
-  assert.equal(scheduledSince(mark), C.GAME_GAP_MS, 'game_over sampai game_started = 13,5 dtk');
-  assert.equal(scheduledSince(mark), 13_500);
+  assert.equal(scheduledSince(mark), C.GAME_GAP_MS, 'game_over sampai game_started = 18,4 dtk');
+  assert.equal(scheduledSince(mark), 18_400);
 });
 
 test('antar-game: pemenang game sebelumnya memimpin, dan game_started membawa giliran itu', () => {
   const g = fresh();
-  fire(C.COUNTDOWN_MS); fire(C.DEALING_MS);
+  fire(C.DEALING_AT_MS); fire(C.DEALING_MS);
   const loser = g.game().currentTurn;
   g.finishGame();                                           // `loser` here is simply whoever was on turn: they win this game
   const winner = g.clients[0].last('game_over').winnerId;
   assert.equal(winner, loser);
-  fire(C.SCORE_GAP_MS); fire(C.COUNTDOWN_MS); fire(C.DEALING_MS);
+  fire(C.SCORE_GAP_MS); fire(C.DEALING_AT_MS); fire(C.DEALING_MS);
   assert.equal(g.clients[1].last('game_started').currentTurn, winner);
 });
 
 test('game terakhir Set: tidak ada hitung mundur, pembagian, maupun timer; game_countdown sebanyak jumlah game (4)', () => {
   const g = fresh();
-  fire(C.COUNTDOWN_MS); fire(C.DEALING_MS);
-  for (let i = 1; i <= 3; i++) { g.finishGame(); fire(C.SCORE_GAP_MS); fire(C.COUNTDOWN_MS); fire(C.DEALING_MS); }
+  fire(C.DEALING_AT_MS); fire(C.DEALING_MS);
+  for (let i = 1; i <= 3; i++) { g.finishGame(); fire(C.SCORE_GAP_MS); fire(C.DEALING_AT_MS); fire(C.DEALING_MS); }
   for (const c of g.clients) assert.deepEqual(c.all('game_countdown').map((e) => e.gameNumber), [1, 2, 3, 4]);
   g.clients.forEach((c) => c.clear());
   g.finishGame();
@@ -219,17 +222,17 @@ test('game terakhir Set: tidak ada hitung mundur, pembagian, maupun timer; game_
 
 test('Set baru setelah Back to Room: game pertama ditahan lagi (countdown), bukan langsung bermain', () => {
   const g = fresh();
-  fire(C.COUNTDOWN_MS); fire(C.DEALING_MS);
-  for (let i = 1; i <= 3; i++) { g.finishGame(); fire(C.SCORE_GAP_MS); fire(C.COUNTDOWN_MS); fire(C.DEALING_MS); }
+  fire(C.DEALING_AT_MS); fire(C.DEALING_MS);
+  for (let i = 1; i <= 3; i++) { g.finishGame(); fire(C.SCORE_GAP_MS); fire(C.DEALING_AT_MS); fire(C.DEALING_MS); }
   g.finishGame();
   for (const c of g.clients) c.emit('return_to_room', { roomCode: g.code });
   assert.equal(rm.getRoom(g.code).intermission, false);
   g.clients.forEach((c) => c.clear());
   g.clients[0].emit('start_game', { roomCode: g.code });
-  for (const c of g.clients) assert.deepEqual(c.all('game_countdown'), [{ gameNumber: 1, durationMs: 3000 }]);
+  for (const c of g.clients) assert.deepEqual(c.all('game_countdown'), [{ gameNumber: 1, durationMs: 4000 }]);
   assert.equal(rm.getRoom(g.code).intermission, true);
   g.assertHeld();
-  fire(C.COUNTDOWN_MS); fire(C.DEALING_MS);
+  fire(C.DEALING_AT_MS); fire(C.DEALING_MS);
   assert.equal(g.clients[2].last('game_started').gameNumber, 1);
 });
 
@@ -237,11 +240,11 @@ test('Set baru setelah Back to Room: game pertama ditahan lagi (countdown), buka
 test('langkah basi tidak mengirim apa pun: game sudah dilepas di tempat lain, atau nomor game berbeda', () => {
   const g = fresh();
   rm.getRoom(g.code).intermission = false;                  // released by something else
-  fire(C.COUNTDOWN_MS);
+  fire(C.DEALING_AT_MS);
   for (const c of g.clients) assert.equal(c.all('game_dealing').length + c.all('game_state').length, 0);
 
   const h = fresh();
-  fire(C.COUNTDOWN_MS);
+  fire(C.DEALING_AT_MS);
   rm.getRoom(h.code).intermission = false;
   fire(C.DEALING_MS);
   for (const c of h.clients) assert.equal(c.all('game_started').length, 0);
@@ -249,7 +252,7 @@ test('langkah basi tidak mengirim apa pun: game sudah dilepas di tempat lain, at
 
   const k = fresh();
   rm.getRoom(k.code).currentGame.gameNumber = 7;            // a different game is being held now
-  fire(C.COUNTDOWN_MS);
+  fire(C.DEALING_AT_MS);
   for (const c of k.clients) assert.equal(c.all('game_dealing').length, 0);
 });
 
@@ -258,14 +261,14 @@ test('Room hilang di tengah urutan: langkah berikutnya diam (tanpa error)', () =
   rm.getRoom(g.code).status = 'closed';
   const room = rm.getRoom(g.code);
   room.currentGame = null;
-  fire(C.COUNTDOWN_MS);
+  fire(C.DEALING_AT_MS);
   for (const c of g.clients) assert.equal(c.all('game_dealing').length, 0);
   assert.deepEqual(pendingSequence(), []);
 });
 
 test('resume saat game ditahan: sesi pulih, game tidak dilepas, aksi tetap GAME_STARTING; urutan jalan terus sampai game_started', () => {
   const g = fresh();
-  fire(C.COUNTDOWN_MS);
+  fire(C.DEALING_AT_MS);
   const idx = 2;
   g.clients[idx].disconnect();
   const back = g.io.connect(g.users[idx]);
@@ -287,7 +290,7 @@ test('ditolak tidak mengganggu: start_game ganda saat ditahan tidak menggandakan
   g.clients[0].emit('start_game', { roomCode: g.code });
   assert.equal(g.clients[0].last('error')?.code, 'ALREADY_STARTED');
   assert.equal(g.clients[0].all('game_countdown').length, 0);
-  assert.deepEqual(pendingSequence(), [C.COUNTDOWN_MS], 'tetap satu timer hitung mundur');
+  assert.deepEqual(pendingSequence(), [C.DEALING_AT_MS], 'tetap satu timer hitung mundur');
 });
 
 runTests(tests);

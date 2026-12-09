@@ -9,7 +9,7 @@
  * shared by every registerSocketHandlers call, exactly as before).
  */
 const rm = require('../rooms/roomManager');
-const { TURN_TIMEOUT_MS, COUNTDOWN_MS, DEALING_MS, SCORE_GAP_MS, GAME_GAP_MS } = require('../constants');
+const { TURN_TIMEOUT_MS, DEALING_AT_MS, DEALING_MS, SCORE_GAP_MS, GAME_GAP_MS } = require('../constants');
 const { debugLog } = require('./debugLog');
 const outgoing = require('./outgoing');
 
@@ -17,7 +17,7 @@ const timers = new Map(); // roomCode → timeoutHandle
 
 /**
  * Time from game_over to game_started between two games: SCORE_GAP_MS (winner + scoreboard on the clients), then the start
- * sequence (COUNTDOWN_MS + DEALING_MS). The test helper (helpers/sim.js) speeds up exactly these three values.
+ * sequence (DEALING_AT_MS = countdown + empty table, then DEALING_MS). The test helper (helpers/sim.js) speeds up exactly these three values.
  */
 const INTERMISSION_MS = GAME_GAP_MS;
 const SWEEP_INTERVAL_MS = 10_000;
@@ -85,7 +85,8 @@ function heldRoom(roomCode, gameNumber) {
 }
 
 /**
- * Start sequence of a game (the first one of a Set and every following one): game_countdown, then after COUNTDOWN_MS game_dealing
+ * Start sequence of a game (the first one of a Set and every following one): game_countdown, then after DEALING_AT_MS (the countdown
+ * digits plus a short empty table) game_dealing
  * plus each player's private game_state (the hand being dealt), then after DEALING_MS the game is released: the turn clock restarts,
  * game_started goes out and ONLY THEN the turn timer starts. The game is held (GAME_STARTING) from the moment it is created until
  * then. Every step re-checks that the same game is still held, so a room that was closed or reset meanwhile gets nothing more.
@@ -110,7 +111,7 @@ function beginGame(io, roomCode, gameNumber) {
       io.to(roomCode).emit('game_started', outgoing.gameStarted(gameNumber, fresh));
       startTimer(io, roomCode);
     }, DEALING_MS);
-  }, COUNTDOWN_MS);
+  }, DEALING_AT_MS);
 }
 
 // Send individual private game states so opponents can't see each other's cards

@@ -110,19 +110,29 @@ export function NamePill({ name, font, maxWidth }) {
   )
 }
 
-/** Tumpukan kartu tertutup dengan jumlah kartu yang tersisa. */
+/** Sampai jumlah ini (dan di bawahnya) angka pada tumpukan berwarna merah: kartu lawan hampir habis. Diukur dari video acuan (6 biru, 5 merah). */
+export const LOW_CARDS = 5
+/** Lapisan tambahan di bawah kartu teratas: tumpukan menipis seiring kartu dimainkan (13-12 → 3, 11-8 → 2, 7-4 → 1, 3-1 → 0). */
+export const stackLayers = (count) => Math.max(0, Math.min(3, Math.floor(count / 4)))
+
+/** Tumpukan kartu tertutup dengan jumlah kartu yang tersisa; tebalnya mengikuti jumlah, angkanya merah bila hampir habis. */
 export function CardStack({ count, w }) {
   const h = Math.round(w * 1.4)
+  const layers = stackLayers(count)
+  const low = count <= LOW_CARDS
   const back = {
-    position: 'absolute', inset: 0, borderRadius: Math.round(w * 0.09), boxSizing: 'border-box',
+    position: 'absolute', left: 0, top: 0, width: w, height: h, borderRadius: Math.round(w * 0.09), boxSizing: 'border-box',
     background: 'repeating-linear-gradient(0deg, #e8f1fb 0 3px, #bcd3ea 3px 4px)', border: '2px solid #f4f9ff',
     boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
   }
   return (
-    <div role="img" aria-label={`${count} kartu`} style={{ position: 'relative', width: w + 4, height: h + 4, flexShrink: 0 }}>
-      {[4, 2, 0].map(o => <div key={o} style={{ ...back, transform: `translate(${o}px, ${o}px)`, opacity: o ? 0.75 : 1 }} />)}
+    <div role="img" aria-label={`${count} kartu`} data-stack-layers={layers} data-low={low ? 'true' : undefined} style={{ position: 'relative', width: w + 4, height: h + 4 + 9, flexShrink: 0 }}>
+      {Array.from({ length: layers }, (_, k) => layers - k).map(o => <div key={o} style={{ ...back, transform: `translateY(${o * 3}px)`, opacity: 0.8 }} />)}
+      <div style={{ ...back }} />
       <div style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: Math.round(w * 0.1) }}>
-        <span style={{ fontFamily: T.font, fontWeight: 900, fontSize: Math.round(w * 0.5), color: '#1e63b3', background: 'rgba(255,255,255,0.9)', borderRadius: 6, padding: '0 5px', lineHeight: 1.15, boxShadow: '0 0 0 2px #7fb2e8 inset' }}>{count}</span>
+        <span data-count style={low
+          ? { fontFamily: T.font, fontWeight: 900, fontSize: Math.round(w * 0.46), color: '#fff', background: 'radial-gradient(circle at 40% 30%, #ff6a78, #d3202f)', borderRadius: 999, minWidth: Math.round(w * 0.62), textAlign: 'center', padding: '0 4px', lineHeight: 1.3, boxShadow: '0 0 0 2px #ffd3d8 inset, 0 1px 4px rgba(0,0,0,0.5)' }
+          : { fontFamily: T.font, fontWeight: 900, fontSize: Math.round(w * 0.5), color: '#1e63b3', background: 'rgba(255,255,255,0.9)', borderRadius: 6, padding: '0 5px', lineHeight: 1.15, boxShadow: '0 0 0 2px #7fb2e8 inset' }}>{count}</span>
       </div>
     </div>
   )
@@ -361,14 +371,24 @@ export function WinTag({ font }) {
   return <span data-testid="win-tag" data-anim style={tag(font, { color: '#3a2a00', background: 'linear-gradient(#ffe27a,#ffbf1f)', border: '1px solid #fff6c9' })}>WIN</span>
 }
 
-/** Angka hitung mundur 3-2-1 di tengah meja; `key` mengulang animasi tiap angka. */
+/** Hitung mundur 4-3-2-1: ikon stopwatch bergaya Martil (cincin emas, dial biru tua) di tengah meja; `key` mengulang animasi tiap angka. */
 export function CountdownDigit({ digit, size }) {
+  const h = Math.round(size * 1.12)
   return (
-    <div data-testid="countdown" role="timer" aria-live="polite" aria-label={`Game dimulai dalam ${digit}`} style={{
-      width: size, height: size, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
-      background: 'radial-gradient(circle at 50% 35%, #0d2c52, #061a36)', border: '4px solid #cfe6ff', boxShadow: '0 0 28px 6px rgba(130,190,255,0.35)',
-    }}>
-      <span key={digit} data-anim style={{ fontFamily: T.font, fontWeight: 900, fontSize: Math.round(size * 0.58), color: '#fff', lineHeight: 1, animation: 'martil-pop 0.4s ease-out' }}>{digit}</span>
+    <div data-testid="countdown" role="timer" aria-live="polite" aria-label={`Game dimulai dalam ${digit}`} style={{ position: 'relative', width: size, height: h, filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.45))' }}>
+      <svg viewBox="0 0 100 112" width={size} height={h} aria-hidden style={{ position: 'absolute', inset: 0 }}>
+        <defs>
+          <linearGradient id="martil-sw-ring" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffe27a" /><stop offset="1" stopColor="#e0a21c" /></linearGradient>
+          <radialGradient id="martil-sw-dial" cx="50%" cy="35%" r="70%"><stop offset="0" stopColor="#14407a" /><stop offset="1" stopColor="#061a36" /></radialGradient>
+        </defs>
+        <rect x="41" y="2" width="18" height="12" rx="3" fill="url(#martil-sw-ring)" />
+        <rect x="76" y="14" width="14" height="9" rx="3" fill="url(#martil-sw-ring)" transform="rotate(40 83 18)" />
+        <circle cx="50" cy="66" r="44" fill="url(#martil-sw-ring)" />
+        <circle cx="50" cy="66" r="36" fill="url(#martil-sw-dial)" stroke="#fff6c9" strokeWidth="1.5" />
+      </svg>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: Math.round(h * 0.59 - size * 0.3), height: Math.round(size * 0.6), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <span key={digit} data-anim style={{ fontFamily: T.font, fontWeight: 900, fontSize: Math.round(size * 0.5), color: '#fff', lineHeight: 1, animation: 'martil-pop 0.4s ease-out' }}>{digit}</span>
+      </div>
     </div>
   )
 }
@@ -389,17 +409,20 @@ function CardBack({ w }) {
  * @param {Object<string, {x:number, y:number}>} targets  tujuan per pemain, dalam persen lebar/tinggi lapisan
  */
 export function DealingLayer({ inFlight, targets, cardW, origin = { x: 50, y: 42 } }) {
+  // A flight with `card` is face up (my own cards, as in the reference); `to` overrides the seat target for that card
+  // ({x, y} in %, plus dx/dy in px: the slot in my hand where it lands). Everything else flies face down to its seat.
   return (
     <div data-testid="dealing-layer" aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 6, overflow: 'visible' }}>
       {inFlight.map((c) => {
-        const to = targets[c.playerId]
+        const to = c.to || targets[c.playerId]
         if (!to) return null
         const e = 1 - Math.pow(1 - c.progress, 3)               // ease-out
+        const dx = (to.dx || 0) * e, dy = (to.dy || 0) * e
         return (
-          <div key={c.k} data-flying={c.playerId} style={{
-            position: 'absolute', left: `${origin.x + (to.x - origin.x) * e}%`, top: `${origin.y + (to.y - origin.y) * e}%`,
+          <div key={c.k} data-flying={c.playerId} data-face={c.card ? 'up' : 'down'} style={{
+            position: 'absolute', left: `calc(${origin.x + (to.x - origin.x) * e}% + ${Math.round(dx)}px)`, top: `calc(${origin.y + (to.y - origin.y) * e}% + ${Math.round(dy)}px)`,
             transform: `translate(-50%,-50%) rotate(${Math.round((1 - e) * 24 * (c.k % 2 ? 1 : -1))}deg)`, willChange: 'left, top',
-          }}><CardBack w={cardW} /></div>
+          }}>{c.card ? <PlayingCard card={c.card} w={c.cardW || cardW} /> : <CardBack w={cardW} />}</div>
         )
       })}
     </div>
@@ -436,7 +459,7 @@ export function Scoreboard({ rows, nameOf, myId, winnerId, final, font }) {
           }}>
             <span style={{ width: Math.round(font * 1.4), color: T.muted, textAlign: 'right' }}>{r.rank}</span>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(r.id)}</span>
-            <span data-points style={{ fontVariantNumeric: 'tabular-nums' }}>{r.total}pt</span>
+            <span data-points style={{ fontVariantNumeric: 'tabular-nums' }}>{r.shown ?? r.total}pt</span>
             <span data-prize={tone || undefined} style={{ width: Math.round(font * 2.6), textAlign: 'right', fontWeight: 800, color: tone === 'gain' ? T.green : tone === 'loss' ? T.accent : T.muted }}>{r.prize}</span>
           </div>
         )

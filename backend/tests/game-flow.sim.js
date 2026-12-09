@@ -55,11 +55,11 @@ test('pemeriksa lokasi: pemanggilan timer di kode terdeteksi, di komentar tidak'
   assert.doesNotMatch(stripComments('// setTimeout(x)\n/* clearInterval(y) */\nconst a = 1'), TIMER_API);
 });
 
-test('ekspor gameFlow dan nilai tetapnya (jeda 13500 ms = 5500 + 3000 + 5000, dipercepat tepat oleh helpers/sim.js)', () => {
+test('ekspor gameFlow dan nilai tetapnya (jeda 18400 ms = 8500 + 5200 + 4700, dipercepat tepat oleh helpers/sim.js)', () => {
   for (const name of ['startTimer', 'clearTimer', 'pendingTimerCount', 'handleGameOver', 'beginGame', 'emitPrivateStates', 'broadcastRoomEvents', 'sweep', 'startSweeper']) {
     assert.equal(typeof flow[name], 'function', name);
   }
-  assert.equal(flow.INTERMISSION_MS, 13_500);
+  assert.equal(flow.INTERMISSION_MS, 18_400);
   assert.equal(flow.SWEEP_INTERVAL_MS, 10_000);
 });
 

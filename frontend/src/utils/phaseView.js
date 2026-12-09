@@ -2,7 +2,7 @@
 // Input is the phase (utils/gamePhase.js), the clock, the public game state and what the event stream left behind
 // (Pass marks, the last cards played). Nothing here reads a store, a timer or the DOM.
 import { countdownDigit, dealPlan, dealtCounts, cardsInFlight, handSorted, CARDS_PER_HAND } from './gamePhase'
-import { interimStandings } from './standings'
+import { interimStandings, countedTotal } from './standings'
 import { laneOf, shownCardCount } from './lanes'
 
 /**
@@ -30,25 +30,29 @@ export function deriveView({ phase, now, gameState, myId, seatOrderIds = [], pas
   const dealt = plan ? dealtCounts(plan, elapsed) : null
   const sorted = handSorted(phase, now)
 
+  // The server sends no game_state after the winning play, so the held state still counts the winning cards as unplayed: the
+  // winner has no cards left and neither a stack nor a hand is drawn for them. Their last cards lie in their lane until the scoreboard.
+  const winnerId = name === 'ending' || name === 'score' ? phase.over?.winnerId ?? null : null
+
   // My own hand: hidden while nothing is dealt yet or the scoreboard shows, growing while dealing, whole otherwise.
-  const myHand = name === 'countdown' || name === 'score' ? { mode: 'hidden', visibleCount: 0, sorted: true }
+  const myHand = name === 'countdown' || name === 'score' || (name === 'ending' && winnerId === myId) ? { mode: 'hidden', visibleCount: 0, sorted: true }
     : dealing ? { mode: sorted ? 'full' : 'partial', visibleCount: sorted ? hand.length : Math.min(dealt[myId] ?? 0, hand.length), sorted }
     : { mode: 'full', visibleCount: hand.length, sorted: true }
 
   const seats = {}
   for (const id of everyone) {
-    const cardCount = id === myId ? hand.length : opponents.find((o) => o.id === id)?.cardCount ?? 0
+    const cardCount = id === winnerId ? 0 : id === myId ? hand.length : opponents.find((o) => o.id === id)?.cardCount ?? 0
     seats[id] = {
       shownCards: shownCardCount({ phase: name, cardCount, dealt: dealt?.[id] ?? 0 }),
-      passed: name === 'playing' && passed.includes(id),
-      lane: name === 'playing' || name === 'ending' ? laneOf(gameState?.table, id) : null,
-      isWinner: (name === 'ending' || name === 'score') && phase.over?.winnerId === id,
+      passed: (name === 'playing' || name === 'ending') && passed.includes(id),      // marks stay until the scoreboard
+      lane: name === 'playing' ? laneOf(gameState?.table, id)
+        : name === 'ending' ? (lastPlay?.playerId === id ? lastPlay.combo || null : laneOf(gameState?.table, id)) : null,
+      isWinner: winnerId === id,
     }
   }
 
   const playing = name === 'playing'
-  const table = name === 'ending' && lastPlay ? { mode: 'cards', top: lastPlay }
-    : playing && gameState?.table?.length ? { mode: 'cards', top: gameState.table[gameState.table.length - 1] }
+  const table = playing && gameState?.table?.length ? { mode: 'cards', top: gameState.table[gameState.table.length - 1] }
     : { mode: 'empty', top: null }
 
   return {
@@ -56,9 +60,9 @@ export function deriveView({ phase, now, gameState, myId, seatOrderIds = [], pas
     interactive: playing && !!gameState,          // plays, skips and card selection are allowed only while playing
     showTimer: playing && !!gameState,
     countdownDigit: countdownDigit(phase, now),
-    winnerId: name === 'ending' || name === 'score' ? phase.over?.winnerId ?? null : null,
+    winnerId,
     final: !!phase?.final,
-    scoreboard: name === 'score' ? interimStandings(phase.over, seatIds) : null,
+    scoreboard: name === 'score' ? interimStandings(phase.over, seatIds).map((r) => ({ ...r, shown: countedTotal(r, elapsed) })) : null,
     table,
     myHand,
     dealing: plan ? { order: plan.order, dealt, inFlight: cardsInFlight(plan, elapsed), sorted, flyMs: plan.flyMs } : null,

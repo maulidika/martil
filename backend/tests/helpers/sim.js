@@ -106,16 +106,16 @@ const player = (code, id) => rm.getRoom(code).players.find(p => p.id === id);
 const handIds = (restoredOrState) => (restoredOrState.game?.myHand || []).map(c => c.id);
 
 
-// Game gap (handleGameOver: SCORE_GAP_MS) dan urutan mulai game (beginGame: COUNTDOWN_MS lalu DEALING_MS) dipercepat; timer lain tetap asli.
+// Game gap (handleGameOver: SCORE_GAP_MS) dan urutan mulai game (beginGame: DEALING_AT_MS lalu DEALING_MS) dipercepat; timer lain tetap asli.
 //  - SCORE_GAP_MS: satu tick (seperti jeda 5 dtk dulu; tes memakai `await tick()` setelah game berakhir)
-//  - COUNTDOWN_MS dan DEALING_MS: dijalankan SEKARANG juga (sinkron), jadi start_game dan sisa jeda selesai di panggilan yang sama
+//  - DEALING_AT_MS (hitung mundur + meja kosong) dan DEALING_MS: dijalankan SEKARANG juga (sinkron), jadi start_game dan sisa jeda selesai di panggilan yang sama
 //    dan tes lama yang langsung bermain setelah start_game tidak berubah. Tes yang menguji urutan ini memasang lapisan sendiri
 //    (lihat game-phases.sim.js) dan memakai nilai konstanta aslinya.
-const { COUNTDOWN_MS, DEALING_MS, SCORE_GAP_MS } = require(path.join(SRC, 'constants.js'));
+const { DEALING_AT_MS, DEALING_MS, SCORE_GAP_MS } = require(path.join(SRC, 'constants.js'));
 const realSetTimeout = global.setTimeout;
 global.setTimeout = (fn, ms, ...a) => {
   if (ms === SCORE_GAP_MS) return setImmediate(fn, ...a);
-  if (ms === COUNTDOWN_MS || ms === DEALING_MS) { fn(...a); return { ref() {}, unref() {} }; }
+  if (ms === DEALING_AT_MS || ms === DEALING_MS) { fn(...a); return { ref() {}, unref() {} }; }
   return realSetTimeout(fn, ms, ...a);
 };
 const tick = () => new Promise(r => setImmediate(r));

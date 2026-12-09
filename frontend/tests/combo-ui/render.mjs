@@ -260,8 +260,8 @@ t('Sudut pandang pemain ke-3: pemain ke-4 di kanan, pemain ke-1 di atas, pemain 
 // ── Fase antar-game (utils/gamePhase.js → deriveView → GamePage): hitung mundur, pembagian, WIN, skor, Pass, jalur ──
 const H13 = ['3D', '3C', '4H', '5D', '6C', '9S', 'JS', '2D', '4D', '5C', '7H', '8S', 'QD']
 const ph = (phase, ago = 0, more = {}) => ({ ...PLAYING, phase, at: Date.now() - ago, gameNumber: 2, ...more })
-const countdown = (ago) => ph('countdown', ago, { durationMs: 3000 })
-const dealing = (ago) => ph('dealing', ago, { durationMs: 5000, sortMs: 1000 })
+const countdown = (ago) => ph('countdown', ago, { durationMs: 4000 })
+const dealing = (ago) => ph('dealing', ago, { durationMs: 4700, sortMs: 200 })
 const ending = (winnerId = 'p2', more = {}) => ph('ending', 100, { over: { winnerId, scores: [], setScores: { me: 12, p2: -4, p3: 6, p4: 20 } }, ...more })
 const score = (more = {}) => ph('score', 100, { over: { winnerId: 'p2', scores: [], setScores: { me: 12, p2: -4, p3: 6, p4: 20 } }, ...more })
 const OPP3P = [{ id: 'p2', cardCount: 13 }, { id: 'p3', cardCount: 13 }, { id: 'p4', cardCount: 13 }]
@@ -279,9 +279,11 @@ t('Fase: game pertama, hitung mundur tanpa snapshot: meja dan kursi tampil (buka
   assert.ok(!r.html.includes('Meja kosong'))
   assert.ok(!render({ noGame: true, opp: OPP3P }).html.includes('data-testid="table"'), 'tanpa fase dan tanpa snapshot: tetap layar tunggu')
 })
-t('Fase: angka hitung mundur mengikuti waktu (3 → 2 → 1) dan tetap 1 bila event berikut terlambat', () => {
+t('Fase: angka hitung mundur 4 → 3 → 2 → 1 (ikon stopwatch), lalu meja kosong tanpa angka sampai pembagian', () => {
   const digit = (ago) => (render({ opp: OPP3P, extra: { phase: countdown(ago) } }).html.match(/data-testid="countdown"[^>]*aria-label="Game dimulai dalam (\d)"/) || [])[1]
-  assert.deepEqual([100, 1100, 2100, 8000].map(digit), ['3', '2', '1', '1'])
+  assert.deepEqual([100, 1100, 2100, 3100].map(digit), ['4', '3', '2', '1'])
+  for (const ago of [4100, 5000, 5150]) { const h = render({ opp: OPP3P, extra: { phase: countdown(ago) } }).html; assert.ok(!h.includes('data-testid="countdown"'), `t=${ago}`); assert.ok(h.includes('data-testid="table"') && !h.includes('Meja kosong') && handMode(h) === 'hidden') }
+  const one = render({ opp: OPP3P, extra: { phase: countdown(100) } }).html; assert.ok(one.includes('<svg') && one.includes('martil-sw-ring'), 'ikon stopwatch')
 })
 t('Fase: countdown antar-game menyembunyikan tangan lama, tumpukan lawan, dan kartu di meja; aksi tidak aktif', () => {
   const r = render({ hand: H13, opp: OPP3P, myTurn: true, selected: ['3D', '3C'], table: tableOf(['4D', '4C']), extra: { phase: countdown(100), passed: ['p2'] } })
@@ -301,24 +303,38 @@ t('Fase: dealing: tangan tumbuh dalam urutan bagi, tumpukan lawan tumbuh, kartu 
   assert.ok(stacksShown(mid.html) + emptyStacks(mid.html) === 3)
 })
 t('Fase: dealing: bagian mengurut — tangan penuh 13 kartu dan terurut, tanpa kartu terbang; tetap belum interaktif', () => {
-  const r = render({ hand: H13, opp: OPP3P, selected: ['3D'], extra: { phase: dealing(4300) } })
+  const r = render({ hand: H13, opp: OPP3P, selected: ['3D'], extra: { phase: dealing(4600) } })
   assert.equal(handMode(r.html), 'full'); assert.equal(cardsIn(r.html), 13); assert.ok(!r.html.includes('data-flying='))
   assert.equal(stacksShown(r.html), 3); assert.equal(r.btn('PLAY').disabled, true); assert.equal(r.raised, 1)
   const order = [...r.html.matchAll(/data-card="(\w+)"/g)].map(m => m[1])
   assert.deepEqual(order, [...order].sort((a, b) => order.indexOf(a) - order.indexOf(b)))
-  const dealtOrder = [...render({ hand: H13, opp: OPP3P, extra: { phase: dealing(3990) } }).html.matchAll(/data-card="(\w+)"/g)].map(m => m[1])
+  const dealtOrder = [...render({ hand: H13, opp: OPP3P, extra: { phase: dealing(4400) } }).html.matchAll(/data-card="(\w+)"/g)].map(m => m[1])
   assert.equal(dealtOrder.length, 13)
 })
-t('Fase: ending: WIN di kursi pemenang, kartu terakhir tetap di meja, tumpukan pemenang hilang di 0, tidak interaktif', () => {
+t('Fase: ending: WIN di kursi pemenang, kartu terakhir di JALUR kursi pemenang (bukan tengah meja), tumpukan pemenang hilang, tidak interaktif', () => {
   const last = { playerId: 'p2', combo: { type: 'pair', cards: ['AD', 'AS'].map(mk) } }
-  const r = render({ opp: [{ id: 'p2', cardCount: 0 }, { id: 'p3', cardCount: 5 }, { id: 'p4', cardCount: 2 }], myTurn: true, selected: ['3D', '3C'], extra: { phase: ending('p2'), lastPlay: last } })
+  // game_state yang tertahan masih menghitung kartu kemenangan (p2 = 2): pemenang tetap tidak punya tumpukan
+  const r = render({ opp: [{ id: 'p2', cardCount: 2 }, { id: 'p3', cardCount: 5 }, { id: 'p4', cardCount: 2 }], myTurn: true, selected: ['3D', '3C'], extra: { phase: ending('p2'), lastPlay: last } })
   assert.equal((r.html.match(/data-testid="win-tag"/g) || []).length, 1)
   const seg = (side) => { const i = r.html.indexOf(`data-seat="${side}"`); return r.html.slice(i, i + 4000) }
-  assert.ok(seg('right').includes('data-testid="win-tag"') && !seg('right').includes('5 kartu'))
+  assert.ok(seg('right').includes('data-testid="win-tag"') && !seg('right').includes('2 kartu'))
   assert.equal(emptyStacks(r.html), 1); assert.ok(r.html.includes('aria-label="5 kartu"') && r.html.includes('aria-label="2 kartu"') && !r.html.includes('aria-label="0 kartu"'))
-  assert.ok(r.html.includes('data-testid="table"') && r.html.includes('data-card="AD"') && r.html.includes('data-card="AS"') && r.html.includes('oleh '))
+  const rightWrap = r.html.slice(r.html.indexOf('data-seat="right"') - 400, r.html.indexOf('data-seat="top"'))
+  assert.ok(rightWrap.includes('data-testid="lane"') && rightWrap.includes('data-card="AD"') && rightWrap.includes('data-card="AS"'), 'kartu terakhir ada di jalur kursi pemenang')
+  assert.equal((r.html.match(/data-card="AD"/g) || []).length, 1, 'tidak digambar dua kali'); assert.ok(!r.html.includes('oleh '), 'tengah meja kosong')
   assert.equal(r.btn('PLAY').disabled, true); assert.equal(r.btn('SKIP').disabled, true); assert.ok(!r.html.includes('data-testid="hint"')); assert.ok(r.html.includes(' menang'))
   assert.equal(handMode(r.html), 'full')
+})
+t('Fase: ending: jalur kartu terakhir hilang saat papan skor muncul', () => {
+  const last = { playerId: 'p2', combo: { type: 'single', cards: [mk('AD')] } }
+  assert.ok(render({ opp: OPP3P, extra: { phase: ending('p2'), lastPlay: last } }).html.includes('data-card="AD"'))
+  const s = render({ opp: OPP3P, extra: { phase: score(), lastPlay: last } }); assert.ok(!s.html.includes('data-card="AD"')); assert.ok(!s.html.includes('data-testid="lane"'))
+})
+t('Fase: ending: saya pemenang — kartu terakhir di jalur saya, tangan kosong, tanpa tumpukan saya', () => {
+  const last = { playerId: 'me', combo: { type: 'single', cards: [mk('KC')] } }
+  const r = render({ hand: ['KC'], opp: OPP3P, extra: { phase: ending('me'), lastPlay: last } })
+  assert.equal(handMode(r.html), 'hidden'); assert.equal((r.html.match(/data-card="KC"/g) || []).length, 1); assert.ok(r.html.includes('data-testid="lane"'))
+  assert.ok(r.html.includes('Kamu menang'))
 })
 t('Fase: ending: WIN juga muncul pada diri sendiri; tanpa kartu terakhir tercatat, meja kosong tanpa tulisan "Meja kosong"', () => {
   const me = render({ extra: { phase: ending('me') } }).html
@@ -359,6 +375,57 @@ t('Jalur: kombinasi terakhir tiap pemain di dekat kursinya; yang sama dengan kar
 t('Fase: bermain biasa tidak menampilkan apa pun dari fase (tanpa hitungan, kartu terbang, papan skor, WIN, Pass)', () => {
   const r = render({ opp: OPP3P, table: tableOf(['4D', '4C']) })
   assert.ok(idle(r.html)); assert.equal(handMode(r.html), 'full'); assert.equal(emptyStacks(r.html), 0); assert.equal(stacksShown(r.html), 3)
+})
+// ── Tumpukan lawan: berangka, menipis, merah bila hampir habis ──
+const stackOf = (count) => { const h = render({ opp: [{ id: 'p2', cardCount: count }, { id: 'p3', cardCount: 13 }, { id: 'p4', cardCount: 13 }] }).html; const i = h.indexOf('data-seat="right"'); const m = /aria-label="(\d+) kartu" data-stack-layers="(\d)"( data-low="true")?[\s\S]*?data-count[^>]*>(\d+)</.exec(h.slice(i)); return m && { aria: +m[1], layers: +m[2], low: !!m[3], shown: +m[4] } }
+t('Tumpukan lawan: angka sama dengan jumlah kartu dari data (13 sampai 1), aria juga', () => {
+  for (let n = 13; n >= 1; n--) { const s = stackOf(n); assert.deepEqual([s.aria, s.shown], [n, n], `n=${n}`) }
+})
+t('Tumpukan lawan: menipis seiring kartu dimainkan (lapisan tidak pernah bertambah saat jumlah turun) dari 3 lapisan sampai 0', () => {
+  const layers = []; for (let n = 13; n >= 1; n--) layers.push(stackOf(n).layers)
+  assert.deepEqual(layers, [3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0])
+  for (let i = 1; i < layers.length; i++) assert.ok(layers[i] <= layers[i - 1])
+})
+t('Tumpukan lawan: angka biru sampai 6, merah di 5 ke bawah (termasuk 1) — ambang diukur dari video acuan', () => {
+  assert.deepEqual([13, 8, 6].map((n) => stackOf(n).low), [false, false, false]); assert.deepEqual([5, 4, 3, 2, 1].map((n) => stackOf(n).low), [true, true, true, true, true])
+})
+t('Tumpukan lawan: tiap kursi menampilkan jumlah kartunya sendiri dari data (kanan, atas, kiri)', () => {
+  const html = render({ opp: [{ id: 'p2', cardCount: 7 }, { id: 'p3', cardCount: 1 }, { id: 'p4', cardCount: 13 }] }).html
+  assert.deepEqual([...html.matchAll(/aria-label="(\d+) kartu"/g)].map((m) => +m[1]), [7, 1, 13])      // right, top, left
+})
+// ── Tangan saya selama dibagi: kiri ke kanan, menghadap atas, diam acak lalu urut ──
+t('Dealing: tangan saya rata kiri dengan lebar dek penuh (kartu masuk dari kiri ke kanan, tidak terpusat tiap tambah)', () => {
+  const early = render({ hand: H13, opp: OPP3P, extra: { phase: dealing(1200) } }).html, later = render({ hand: H13, opp: OPP3P, extra: { phase: dealing(2200) } }).html
+  const w = (h) => (/data-hand-mode="partial"[\s\S]*?<div style="display:flex;min-height:\d+px;width:(\d+)px;justify-content:flex-start">/.exec(h) || [])[1]
+  assert.ok(w(early) && w(early) === w(later), 'lebar dek tetap'); assert.ok(+w(early) > 400)
+  assert.ok(cardsIn(later) > cardsIn(early))
+})
+t('Dealing: kartu saya terbang menghadap atas (muka), kartu lawan menghadap bawah', () => {
+  const html = render({ hand: H13, opp: OPP3P, extra: { phase: dealing(1500) } }).html
+  const layer = html.slice(html.indexOf('data-testid="dealing-layer"'))
+  const up = (layer.match(/data-face="up"/g) || []).length, down = (layer.match(/data-face="down"/g) || []).length
+  assert.ok(up >= 1 && down >= 1, `up=${up} down=${down}`); assert.ok(/data-flying="me"[^>]*data-face="up"/.test(layer)); assert.ok(!/data-flying="p2"[^>]*data-face="up"/.test(layer))
+})
+t('Dealing: diam acak — setelah semua kartu mendarat (3700 ms) tangan 13 kartu masih berurutan bagi sampai 4500 ms, lalu urut', () => {
+  const ids = (ms) => [...render({ hand: H13, opp: OPP3P, extra: { phase: dealing(ms) } }).html.matchAll(/data-card="(\w+)"/g)].map((m) => m[1]).filter((id) => H13.includes(id))
+  const held = ids(3900), sorted = ids(4600)
+  assert.equal(held.length, 13); assert.equal(sorted.length, 13); assert.notDeepEqual(held, sorted, 'acak sebelum urut'); assert.deepEqual([...held].sort(), [...sorted].sort())
+  assert.equal(handMode(render({ hand: H13, opp: OPP3P, extra: { phase: dealing(3900) } }).html), 'partial'); assert.equal(handMode(render({ hand: H13, opp: OPP3P, extra: { phase: dealing(4600) } }).html), 'full')
+  assert.ok(!render({ hand: H13, opp: OPP3P, extra: { phase: dealing(3900) } }).html.includes('data-flying='), 'tidak ada kartu terbang saat diam acak')
+})
+t('Pass: tanda Pass tetap tampil selama ending (bersama WIN), hilang saat papan skor muncul', () => {
+  const e = render({ opp: OPP3P, extra: { phase: ending('p2'), passed: ['p3', 'p4', 'me'] } }).html
+  assert.equal((e.match(/data-testid="pass-tag"/g) || []).length, 3); assert.equal((e.match(/data-testid="win-tag"/g) || []).length, 1)
+  const s = render({ opp: OPP3P, extra: { phase: score(), passed: ['p3', 'p4', 'me'] } }).html
+  assert.equal((s.match(/data-testid="pass-tag"/g) || []).length, 0)
+})
+t('Skor: angka naik dari total sebelum game ini; tampil total lama dulu, lalu naik, lalu total sekarang', () => {
+  const over = { winnerId: 'p2', scores: [{ id: 'p2', score: -4 }, { id: 'p3', score: 6 }, { id: 'me', score: 12 }, { id: 'p4', score: 20 }], setScores: { me: 112, p2: 96, p3: 106, p4: 120 } }
+  const at = (ms) => [...render({ opp: OPP3P, extra: { phase: { ...score({ over }), at: Date.now() - ms } } }).html.matchAll(/data-row="(\w+)"[\s\S]*?data-points[^>]*>(-?\d+)pt/g)].map((m) => [m[1], +m[2]])
+  assert.deepEqual(at(200), [['p2', 100], ['p3', 100], ['me', 100], ['p4', 100]])            // before the delay: previous totals
+  const mid = at(2300).find((r) => r[0] === 'p4')[1]; assert.ok(mid > 100 && mid < 120, String(mid))
+  assert.deepEqual(at(4500), [['p2', 96], ['p3', 106], ['me', 112], ['p4', 120]])             // settled: current totals, ranked by them
+  assert.deepEqual(at(5900).map((r) => r[0]), ['p2', 'p3', 'me', 'p4'])
 })
 t('Fase: jam render — GamePage memutar requestAnimationFrame hanya selama fase bukan "playing" dan membersihkannya (render statis tidak menjalankan efek)', () => {
   const src = fs.readFileSync(path.join(SRC, 'pages/GamePage.jsx'), 'utf8')

@@ -14,16 +14,16 @@ t('awal: playing, tanpa game, tanpa data akhir game', () => {
   assert.equal(G.INITIAL_PHASE.phase, 'playing'); assert.equal(G.INITIAL_PHASE.over, null); assert.equal(G.INITIAL_PHASE.final, false)
   assert.ok(Object.isFrozen(G.INITIAL_PHASE))
 })
-t('COUNTDOWN: fase countdown, durasi dari event; tanpa durasi → 3000 (bawaan)', () => {
+t('COUNTDOWN: fase countdown, durasi dari event; tanpa durasi → 4000 (bawaan, diukur dari video acuan)', () => {
   let s = G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', gameNumber: 2, durationMs: 3000, now: 100 })
   assert.deepEqual([s.phase, s.gameNumber, s.at, s.durationMs], ['countdown', 2, 100, 3000])
   s = G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', gameNumber: 1, now: 5 })
-  assert.equal(s.durationMs, 3000); assert.equal(G.COUNTDOWN_MS, 3000)
+  assert.equal(s.durationMs, 4000); assert.equal(G.COUNTDOWN_MS, 4000)
   s = G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', durationMs: 4500, now: 5 })
   assert.equal(s.durationMs, 4500)
 })
 t('COUNTDOWN: durasi tidak sah (negatif, NaN, teks) → bawaan', () => {
-  for (const d of [-1, NaN, 'x', null]) assert.equal(G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', durationMs: d, now: 0 }).durationMs, 3000)
+  for (const d of [-1, NaN, 'x', null]) assert.equal(G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', durationMs: d, now: 0 }).durationMs, 4000)
 })
 t('DEALING: durasi dan sortMs dari event; sortMs tidak melebihi durasi', () => {
   let s = G.phaseReducer(G.INITIAL_PHASE, { type: 'DEALING', gameNumber: 1, durationMs: 5000, sortMs: 1000, now: 9 })
@@ -76,11 +76,11 @@ t('holdsGameState: tahan saat ending, score, countdown; tidak saat dealing dan p
 })
 
 // ── countdown digit ──
-t('countdownDigit: 3, 2, 1 berurutan tiap detik; bertahan di 1 bila event berikut terlambat; null di luar countdown', () => {
-  const s = G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', durationMs: 3000, now: 1000 })
+t('countdownDigit: 4, 3, 2, 1 berurutan tiap detik; lenyap setelah durasi habis (meja kosong), tidak bertahan di 1; null di luar countdown', () => {
+  const s = G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', durationMs: 4000, now: 1000 })
   const at = (ms) => G.countdownDigit(s, 1000 + ms)
-  assert.deepEqual([0, 999, 1000, 1999, 2000, 2999, 3000, 9000].map(at), [3, 3, 2, 2, 1, 1, 1, 1])
-  assert.equal(G.countdownDigit(s, 0), 3, 'jam sebelum awal: tetap 3')
+  assert.deepEqual([0, 999, 1000, 1999, 2000, 2999, 3000, 3999, 4000, 5100, 9000].map(at), [4, 4, 3, 3, 2, 2, 1, 1, null, null, null])
+  assert.equal(G.countdownDigit(s, 0), 4, 'jam sebelum awal: tetap 4')
   assert.equal(G.countdownDigit(G.INITIAL_PHASE, 5), null)
   assert.equal(G.countdownDigit(G.phaseReducer(G.INITIAL_PHASE, { type: 'DEALING', durationMs: 5, now: 0 }), 1), null)
 })
@@ -95,6 +95,14 @@ t('dealOrder: urutan kursi diputar mulai dari pemain tertentu; id tak dikenal / 
   assert.deepEqual(G.dealOrder(IDS, 'zz'), IDS); assert.deepEqual(G.dealOrder(undefined, 'a'), [])
 })
 const plan = () => G.dealPlan({ playerIds: IDS, startId: 'b', cardsEach: 13, durationMs: 5000, sortMs: 1000 })
+t('dealPlan: jarak peluncuran kartu 65 ms (diukur dari video) dan bagian terbang dari server (4700/200) cukup untuk 52 kartu', () => {
+  const p = G.dealPlan({ playerIds: IDS, startId: 'a', durationMs: 4700, sortMs: 200 })
+  assert.equal(G.DEAL_STAGGER_MS, 65); assert.equal(p.flyMs, 3700); assert.equal(p.sortAt, 4500)
+  for (let i = 1; i < p.cards.length; i++) assert.ok(Math.abs(p.cards[i].launchAt - p.cards[i - 1].launchAt - 65) < 1e-6, `k=${i}`)
+  assert.ok(Math.abs(p.cards.at(-1).landAt - (51 * 65 + G.CARD_FLIGHT_MS)) < 1e-6); assert.ok(p.cards.at(-1).landAt <= p.flyMs)
+  const short = G.dealPlan({ playerIds: IDS, startId: 'a', durationMs: 1800, sortMs: 200, holdMs: 0 })   // too short for 65 ms: squeezed, still lands in time
+  assert.ok(short.cards[1].launchAt < 65); assert.ok(short.cards.at(-1).landAt <= short.flyMs + 1e-6)
+})
 t('dealPlan: 52 kartu, bergilir satu-satu mulai dari startId; tiap pemain 13', () => {
   const p = plan()
   assert.equal(p.total, 52); assert.equal(p.cards.length, 52)
@@ -102,20 +110,21 @@ t('dealPlan: 52 kartu, bergilir satu-satu mulai dari startId; tiap pemain 13', (
   for (const id of IDS) assert.equal(p.cards.filter((c) => c.playerId === id).length, 13)
   assert.deepEqual(p.cards.filter((c) => c.playerId === 'c').map((c) => c.index), [...Array(13).keys()])
 })
-t('dealPlan: kartu terakhir mendarat tepat saat bagian terbang selesai (durasi − sortMs); peluncuran naik rata', () => {
+t('dealPlan: kartu terakhir mendarat tepat saat bagian terbang selesai (durasi − sortMs − diam acak 800); peluncuran naik rata', () => {
   const p = plan()
-  assert.equal(p.flyMs, 4000); assert.equal(p.sortAt, 4000)
-  assert.ok(Math.abs(p.cards.at(-1).landAt - 4000) < 1e-6); assert.equal(p.cards[0].launchAt, 0)
+  assert.equal(G.SHUFFLE_HOLD_MS, 800)
+  assert.equal(p.flyMs, 3200); assert.equal(p.sortAt, 4000)
+  assert.ok(Math.abs(p.cards.at(-1).landAt - 3200) < 1e-6); assert.equal(p.cards[0].launchAt, 0)
   for (const c of p.cards) assert.ok(Math.abs(c.landAt - c.launchAt - G.CARD_FLIGHT_MS) < 1e-6)
   for (let i = 1; i < p.cards.length; i++) assert.ok(p.cards[i].launchAt > p.cards[i - 1].launchAt)
 })
 t('dealtCounts: 0 di awal, naik bertahap dan merata antar-pemain, 13 semua di akhir bagian terbang', () => {
   const p = plan()
   assert.deepEqual(G.dealtCounts(p, 0), { a: 0, b: 0, c: 0, d: 0 })
-  assert.deepEqual(G.dealtCounts(p, 4000), { a: 13, b: 13, c: 13, d: 13 })
+  assert.deepEqual(G.dealtCounts(p, 3200), { a: 13, b: 13, c: 13, d: 13 })
   assert.deepEqual(G.dealtCounts(p, 99999), { a: 13, b: 13, c: 13, d: 13 })
   let prev = 0
-  for (let ms = 0; ms <= 4000; ms += 100) {
+  for (let ms = 0; ms <= 3200; ms += 100) {
     const c = G.dealtCounts(p, ms); const sum = Object.values(c).reduce((x, y) => x + y, 0)
     assert.ok(sum >= prev, `turun di ${ms}`); prev = sum
     assert.ok(Math.max(...Object.values(c)) - Math.min(...Object.values(c)) <= 1, `tidak merata di ${ms}`)
@@ -124,17 +133,25 @@ t('dealtCounts: 0 di awal, naik bertahap dan merata antar-pemain, 13 semua di ak
 })
 t('cardsInFlight: kosong di awal-sebelum-peluncuran dan setelah selesai; progres 0..1; tak pernah melebihi jendela terbang', () => {
   const p = plan()
-  assert.deepEqual(G.cardsInFlight(p, 4001), [])
+  assert.deepEqual(G.cardsInFlight(p, 3201), [])
   const first = G.cardsInFlight(p, 1)
   assert.equal(first[0].k, 0); assert.ok(first[0].progress > 0 && first[0].progress < 1)
-  for (let ms = 0; ms <= 4000; ms += 37) for (const c of G.cardsInFlight(p, ms)) assert.ok(c.progress >= 0 && c.progress <= 1)
+  for (let ms = 0; ms <= 3200; ms += 37) for (const c of G.cardsInFlight(p, ms)) assert.ok(c.progress >= 0 && c.progress <= 1)
   const landed = (ms) => Object.values(G.dealtCounts(p, ms)).reduce((x, y) => x + y, 0)
-  for (let ms = 0; ms < 4000; ms += 50) assert.equal(landed(ms) + G.cardsInFlight(p, ms).length >= 1, true)
+  for (let ms = 0; ms < 3200; ms += 50) assert.equal(landed(ms) + G.cardsInFlight(p, ms).length >= 1, true)
 })
-t('dealPlan: hanya bagian terbang yang dipakai; tanpa sortMs semua durasi terbang; durasi 0 tidak membagi nol', () => {
-  assert.equal(G.dealPlan({ playerIds: IDS, startId: 'a', durationMs: 5000 }).flyMs, 5000)
+t('dealPlan: bagian terbang = durasi − sortMs − diam acak; tanpa sortMs dan diam acak semua durasi terbang; durasi 0 tidak membagi nol', () => {
+  assert.equal(G.dealPlan({ playerIds: IDS, startId: 'a', durationMs: 5000, holdMs: 0 }).flyMs, 5000)
+  assert.equal(G.dealPlan({ playerIds: IDS, startId: 'a', durationMs: 5000 }).flyMs, 4200)
   const z = G.dealPlan({ playerIds: IDS, startId: 'a', durationMs: 0 })
   assert.equal(z.cards.every((c) => Number.isFinite(c.launchAt) && Number.isFinite(c.landAt)), true)
+})
+t('diam acak: setelah kartu terakhir mendarat tangan lengkap 13 tapi belum urut selama 800 ms, lalu urut sekaligus', () => {
+  const p = plan()
+  const s = G.phaseReducer(G.INITIAL_PHASE, { type: 'DEALING', durationMs: 5000, sortMs: 1000, now: 0 })
+  assert.equal(p.sortAt - p.flyMs, G.SHUFFLE_HOLD_MS)
+  for (const ms of [3200, 3500, 3999]) { assert.equal(G.dealtCounts(p, ms).b, 13, `t=${ms}`); assert.equal(G.handSorted(s, ms), false, `t=${ms}`) }
+  assert.equal(G.handSorted(s, 4000), true)
 })
 t('handSorted: false saat dealing sebelum (durasi − sortMs), true sesudahnya; selalu true di fase lain', () => {
   const s = G.phaseReducer(G.INITIAL_PHASE, { type: 'DEALING', durationMs: 5000, sortMs: 1000, now: 1000 })
@@ -152,6 +169,25 @@ t('dealtHand: permutasi tetap (sama tiap panggilan, kartu sama, tangan asli tida
 })
 
 // ── prize ──
+ // ── hitung naik di papan skor ──
+t('countedTotal: tetap di total lama sampai jeda 1100 ms, naik 2500 ms (melambat), lalu total baru; bilangan bulat', () => {
+  const row = { from: 100, total: 160 }
+  assert.deepEqual([0, 1100].map((ms) => S.countedTotal(row, ms)), [100, 100])
+  assert.equal(S.countedTotal(row, 3600), 160); assert.equal(S.countedTotal(row, 9999), 160)
+  let prev = 100
+  for (let ms = 1100; ms <= 3600; ms += 50) { const v = S.countedTotal(row, ms); assert.ok(Number.isInteger(v) && v >= prev && v <= 160, `ms=${ms}`); prev = v }
+  assert.ok(S.countedTotal(row, 1100 + 1250) > 130, 'ease-out: lewat setengah jalan di tengah waktu')
+  assert.equal(S.SCORE_COUNT_DELAY_MS, 1100); assert.equal(S.SCORE_COUNT_MS, 2500)
+})
+t('countedTotal: turun (skor negatif) dan tanpa skor game (from = total)', () => {
+  assert.equal(S.countedTotal({ from: 40, total: 10 }, 9999), 10); assert.ok(S.countedTotal({ from: 40, total: 10 }, 2500) < 40)
+  assert.equal(S.countedTotal({ from: 7, total: 7 }, 2000), 7)
+})
+t('interimStandings: from = total sebelum game ini (total − skor game); tanpa skor game = total', () => {
+  const rows = S.interimStandings(over, IDS)
+  assert.deepEqual(rows.map((r) => [r.id, r.from]), [['b', 0], ['d', 0], ['a', 8], ['c', 0]])
+  assert.deepEqual(S.interimStandings({ setScores: { a: 5, b: 9 } }, ['a', 'b']).map((r) => r.from), [5, 9])
+})
 t('prizeLabel: +5k, +3k, -3k, -5k untuk peringkat 1-4; di luar itu kosong', () => {
   assert.deepEqual([1, 2, 3, 4].map(P.prizeLabel), ['+5k', '+3k', '-3k', '-5k'])
   for (const r of [0, 5, -1, 1.5, NaN, null, undefined, '1']) assert.equal(P.prizeLabel(r), '', String(r))

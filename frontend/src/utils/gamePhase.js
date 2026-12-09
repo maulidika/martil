@@ -4,26 +4,31 @@
 // time `now`" for the countdown digit, the dealing animation and the hand sort. Every helper takes the time as an argument.
 //
 //   playing    normal play (also the state before any game)
-//   countdown  3-2-1 before a game; the table is empty
-//   dealing    cards fly to the seats, then the hands sort during the last `sortMs`
+//   countdown  4-3-2-1 before a game, then the empty table until dealing starts (the digit is gone, the phase goes on)
+//   dealing    cards fly to the seats, the hand stays in dealing order for SHUFFLE_HOLD_MS, then it sorts (the last `sortMs`)
 //   ending     a game just ended: WIN mark and the last cards stay on the table
 //   score      provisional scoreboard (points so far); the next game's countdown follows
 //
 // Durations in the server events are used as they arrive. The defaults below are only for a missing value; the ones with a
-// server twin (COUNTDOWN_MS, ENDING_MS + SCORE_MS = SCORE_GAP_MS) are kept equal by backend/tests (see tests/game-phase).
+// server twin (COUNTDOWN_MS, ENDING_MS + SCORE_MS = SCORE_GAP_MS) are kept equal by tests/parity. The numbers come from the
+// reference video (frames at 10 fps): countdown digits 4-3-2-1 for 4 s, then the table stays empty 1.2 s before the first card.
 
 export const PHASES = Object.freeze(['playing', 'countdown', 'dealing', 'ending', 'score'])
 
-/** Default length of the countdown when game_countdown carries no durationMs (server: COUNTDOWN_MS). */
-export const COUNTDOWN_MS = 3000
+/** Default length of the countdown digits when game_countdown carries no durationMs (server: COUNTDOWN_MS). */
+export const COUNTDOWN_MS = 4000
 /** How long the WIN mark and the last cards stay before the scoreboard (ENDING_MS + SCORE_MS = server SCORE_GAP_MS). */
 export const ENDING_MS = 2500
-/** How long the provisional scoreboard shows before the next countdown. */
-export const SCORE_MS = 3000
+/** How long the provisional scoreboard shows before the next countdown (the points count up during its first part, see utils/standings.js). */
+export const SCORE_MS = 6000
 /** After the last game of a Set: how long the table stays before the Result page (the whole ending + score time). */
 export const FINAL_VIEW_MS = ENDING_MS + SCORE_MS
 /** Time one dealt card needs to fly from the middle to a seat. */
 export const CARD_FLIGHT_MS = 380
+/** Gap between two dealt cards leaving the middle (reference video: about 65 ms; shorter only if the phase is too short for it). */
+export const DEAL_STAGGER_MS = 65
+/** After the last card lands the dealt hand stays in dealing order this long, then sorts at once (reference video: about 0.8 s). */
+export const SHUFFLE_HOLD_MS = 800
 /** Cards per player (a hand); only a default when the game state does not say. */
 export const CARDS_PER_HAND = 13
 
@@ -79,12 +84,13 @@ export const holdsGameState = (phase) => phase === 'ending' || phase === 'score'
 
 const elapsedOf = (state, now) => Math.max(0, num(now, 0) - num(state.at, 0))
 
-/** The digit to show during the countdown: 3, 2, 1. Stays on 1 if the next event is a little late; null outside the countdown. */
+/** The digit to show during the countdown: 4, 3, 2, 1 (one per second of durationMs). null once the digits are done (the empty table
+ *  that follows) and outside the countdown. */
 export function countdownDigit(state, now) {
   if (state.phase !== 'countdown') return null
-  const total = Math.max(1, Math.ceil(state.durationMs / 1000))
-  const left = Math.ceil((state.durationMs - elapsedOf(state, now)) / 1000)
-  return Math.min(total, Math.max(1, left))
+  const elapsed = elapsedOf(state, now)
+  if (elapsed >= state.durationMs) return null
+  return Math.max(1, Math.ceil((state.durationMs - elapsed) / 1000))
 }
 
 /** Seats in dealing order: `playerIds` (seat order) rotated to begin at `startId`. An unknown startId keeps the seat order. */
@@ -95,20 +101,21 @@ export function dealOrder(playerIds, startId) {
 }
 
 /**
- * Timeline of the dealing: card k (0-based) goes to order[k % players]. Cards leave evenly over the flying part of the phase
- * (durationMs - sortMs); each takes CARD_FLIGHT_MS, so the last card lands exactly when the flying part ends.
+ * Timeline of the dealing: card k (0-based) goes to order[k % players]. The phase is flight, then SHUFFLE_HOLD_MS with the dealt
+ * hand unsorted, then the last `sortMs` with it sorted. Cards leave DEAL_STAGGER_MS apart (less only when the flying part
+ * durationMs - sortMs - holdMs is too short for that) and each takes CARD_FLIGHT_MS.
  */
-export function dealPlan({ playerIds, startId, cardsEach = CARDS_PER_HAND, durationMs, sortMs = 0 }) {
+export function dealPlan({ playerIds, startId, cardsEach = CARDS_PER_HAND, durationMs, sortMs = 0, holdMs = SHUFFLE_HOLD_MS }) {
   const order = dealOrder(playerIds, startId)
   const total = order.length * cardsEach
-  const flyMs = Math.max(0, durationMs - sortMs)
+  const flyMs = Math.max(0, durationMs - sortMs - holdMs)
   const flight = Math.min(CARD_FLIGHT_MS, flyMs)
-  const stagger = total > 1 ? Math.max(0, flyMs - flight) / (total - 1) : 0
+  const stagger = total > 1 ? Math.min(DEAL_STAGGER_MS, Math.max(0, flyMs - flight) / (total - 1)) : 0
   const cards = Array.from({ length: total }, (_, k) => {
     const launchAt = k * stagger
     return { k, playerId: order[k % order.length], index: Math.floor(k / order.length), launchAt, landAt: launchAt + flight }
   })
-  return { order, total, cardsEach, flyMs, sortAt: flyMs, cards }
+  return { order, total, cardsEach, flyMs, sortAt: Math.max(flyMs, durationMs - sortMs), cards }
 }
 
 /** Cards that have landed per player after `elapsedMs` of dealing: { [playerId]: n }. */

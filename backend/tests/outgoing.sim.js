@@ -42,8 +42,8 @@ const test = (name, fn) => tests.push({ name, fn });
 test('builder: bentuk tiap payload persis (nilai dan nama field)', () => {
   assert.deepEqual(outgoing.turnChanged(room), { currentTurn: 'u2' });
   assert.deepEqual(outgoing.rallyEnded(playEvent), { nextPlayer: 'u3' });
-  assert.deepEqual(outgoing.gameCountdown(2), { gameNumber: 2, durationMs: 3000 });
-  assert.deepEqual(outgoing.gameDealing(2), { gameNumber: 2, durationMs: 5000, sortMs: 1000 });
+  assert.deepEqual(outgoing.gameCountdown(2), { gameNumber: 2, durationMs: 4000 });
+  assert.deepEqual(outgoing.gameDealing(2), { gameNumber: 2, durationMs: 4700, sortMs: 200 });
   assert.deepEqual(outgoing.gameStarted(2, room), { gameNumber: 2, currentTurn: 'u2' });
   assert.deepEqual(outgoing.cardsPlayed('u1', playEvent), { playerId: 'u1', combo: playEvent.combo });
   assert.deepEqual(outgoing.playerSkipped('u4'), { playerId: 'u4' });

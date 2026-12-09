@@ -184,6 +184,13 @@ export default function GamePage() {
   // Where dealt cards fly to, in % of the table area: me at the bottom, opponents by seat.
   const SIDE_POS = { right: { x:90, y:28 }, top: { x:50, y:6 }, left: { x:10, y:28 } }
   const dealTargets = { [user?.id]: { x:50, y:104 }, ...Object.fromEntries(opponents.map((op, i) => [op.id, SIDE_POS[sides[i]] || SIDE_POS.top])) }
+  // My own cards fly face up into their slot of the hand (left to right); the slot is where the sorted-width row will hold it.
+  const dealtMine = view.dealing ? dealtHand(myHand, gameNumber) : []
+  const handW = L.card + Math.max(0, myHand.length - 1) * Math.round(L.card * L.step)
+  const flights = (view.dealing?.inFlight || []).map(c => c.playerId !== user?.id || !dealtMine[c.index] ? c : {
+    ...c, card: dealtMine[c.index], cardW: L.card,
+    to: { x: 50, y: 100, dx: Math.round(-handW / 2 + L.card / 2 + c.index * L.card * L.step), dy: Math.round(L.bottomH * 0.5) },
+  })
   const myLane = view.seats[user?.id]?.lane && view.seats[user?.id].lane !== view.table.top?.combo ? view.seats[user?.id].lane : null
 
   const detector = <DetectorPills types={detectorTypes} activePick={activePick} available={available} onPick={onPick} compact={compact} font={font + 1} maxHeight={compact ? undefined : L.detectorMaxH} />
@@ -280,7 +287,7 @@ export default function GamePage() {
         </div>
 
         {/* Kartu terbang saat dibagi */}
-        {view.dealing && <DealingLayer inFlight={view.dealing.inFlight} targets={dealTargets} cardW={Math.max(26, Math.round(L.card * 0.5))} />}
+        {view.dealing && <DealingLayer inFlight={flights} targets={dealTargets} cardW={Math.max(26, Math.round(L.card * 0.5))} />}
 
         {/* Papan skor sementara (tanpa tombol OK; berganti sendiri ke hitung mundur) */}
         {view.scoreboard && (
@@ -312,7 +319,7 @@ export default function GamePage() {
           <div style={{ flex:1, minWidth:0, overflowX:'auto', display:'flex' }}>
             <div ref={wrapRef} data-testid="hand" data-hand-mode={view.myHand.mode} style={{ position:'relative', display:'flex', alignItems:'flex-end', gap:Math.round(L.card * 0.3), margin:'0 auto', padding:`${L.lift + 40}px 10px 6px` }}>
               {/* Dek utama (selama dibagi: kartu yang sudah mendarat, urutan bagi; sesudah itu mengurut sendiri) */}
-              <div style={{ display:'flex', minHeight:L.cardH }}>
+              <div style={{ display:'flex', minHeight:L.cardH, ...(view.myHand.mode === 'partial' ? { width:handW, justifyContent:'flex-start' } : {}) }}>
                 {view.myHand.mode === 'hidden' ? null : view.myHand.mode === 'partial' ? (
                   dealtHand(myHand, gameNumber).slice(0, view.myHand.visibleCount).map((card, i) => (
                     <PlayingCard key={card.id} card={card} w={L.card} step={L.step} overlap={i > 0} />

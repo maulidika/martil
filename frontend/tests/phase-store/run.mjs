@@ -105,8 +105,8 @@ t('game_started membatalkan timer skor yang masih menunggu (game_over lalu game_
   s.fire('game_over', over); s.fire('game_started', { gameNumber: 3, currentTurn: 'u1' }); tick(10_000)
   assert.equal(st().phase.phase, 'playing')
 })
-t('game_countdown tanpa durationMs → 3 dtk bawaan', () => {
-  s.fire('game_countdown', { gameNumber: 3 }); assert.equal(st().phase.durationMs, 3000)
+t('game_countdown tanpa durationMs → 4 dtk bawaan', () => {
+  s.fire('game_countdown', { gameNumber: 3 }); assert.equal(st().phase.durationMs, 4000)
   s.fire('game_dealing', { gameNumber: 3, durationMs: 5000, sortMs: 1000 }); s.fire('game_started', { gameNumber: 3, currentTurn: 'u1' })
 })
 t('game_countdown pertama (dari lobi, gameState kosong): fase countdown dan navigasi ke /game', () => {
@@ -122,17 +122,17 @@ t('dispatchPhase tanpa perubahan (SCORE saat playing) tidak mengganti objek fase
 })
 
 // ── set over ──
-t('set_over: final ditandai; navigasi ke /result baru setelah 5,5 dtk (bukan 2 dtk), ending dan skor tampil dulu', () => {
+t('set_over: final ditandai; navigasi ke /result baru setelah 8,5 dtk (2,5 ending + 6 skor; dulu 2 dtk), ending dan skor tampil dulu', () => {
   s.fire('game_over', over); navCalls.length = 0
   s.fire('set_over', { rankings: [], setScores: over.setScores, gameHistory: [], profiles: {} })
   assert.equal(st().phase.final, true); assert.equal(st().phase.phase, 'ending')
   tick(2500); assert.equal(st().phase.phase, 'score'); assert.equal(st().phase.final, true)
-  tick(2999); assert.notEqual(lastNav(), '/result')
+  tick(5999); assert.notEqual(lastNav(), '/result')
   tick(1); assert.equal(lastNav(), '/result')
 })
 t('set_over: tidak menimpa navigasi bila pemain sudah meninggalkan room (setResult berganti)', () => {
   s.fire('game_over', over); s.fire('set_over', { rankings: [], setScores: {}, gameHistory: [], profiles: {} }); navCalls.length = 0
-  store.setState({ setResult: null }); tick(6000); assert.notEqual(lastNav(), '/result')
+  store.setState({ setResult: null }); tick(9000); assert.notEqual(lastNav(), '/result')
 })
 t('COUNTDOWN set baru membersihkan final', () => {
   s.fire('game_countdown', { gameNumber: 1, durationMs: 3000 }); assert.equal(st().phase.final, false)

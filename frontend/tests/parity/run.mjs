@@ -16,13 +16,20 @@ const { calcSetRankings } = require('../../../backend/src/game/scorer.js')
 const { gamePhase: G, prize: P, standings: S } = await loadUtils(['gamePhase', 'lanes', 'prize', 'standings'])
 const { t, run } = makeRunner()
 
-t('hitung mundur bawaan klien = COUNTDOWN_MS server', () => assert.equal(G.COUNTDOWN_MS, C.COUNTDOWN_MS))
+t('hitung mundur bawaan klien = COUNTDOWN_MS server; digit lenyap tepat saat meja kosong (DEALING_AT_MS − COUNTDOWN_MS = TABLE_EMPTY_MS) mulai', () => {
+  assert.equal(G.COUNTDOWN_MS, C.COUNTDOWN_MS); assert.equal(C.DEALING_AT_MS - C.COUNTDOWN_MS, C.TABLE_EMPTY_MS)
+  const s = G.phaseReducer(G.INITIAL_PHASE, { type: 'COUNTDOWN', ...outgoing.gameCountdown(1), now: 0 })
+  assert.equal(G.countdownDigit(s, C.COUNTDOWN_MS - 1), 1); assert.equal(G.countdownDigit(s, C.COUNTDOWN_MS), null)
+  assert.equal(Math.ceil(C.COUNTDOWN_MS / 1000), 4, 'digit 4-3-2-1')
+})
 t('WIN + skor sementara di klien (ENDING_MS + SCORE_MS) = SCORE_GAP_MS server; tampilan akhir Set sama panjang', () => {
   assert.equal(G.ENDING_MS + G.SCORE_MS, C.SCORE_GAP_MS); assert.equal(G.FINAL_VIEW_MS, C.SCORE_GAP_MS)
 })
 t('kartu terakhir mendarat sebelum bagian mengurutkan; satu kartu terbang lebih singkat dari bagian terbang', () => {
   const plan = G.dealPlan({ playerIds: ['a', 'b', 'c', 'd'], startId: 'a', durationMs: C.DEALING_MS, sortMs: C.SORT_MS })
-  assert.ok(plan.cards.at(-1).landAt <= C.DEALING_MS - C.SORT_MS + 1e-6)
+  assert.ok(plan.cards.at(-1).landAt <= C.DEALING_MS - C.SORT_MS - G.SHUFFLE_HOLD_MS + 1e-6, 'bagian terbang + diam acak 800 ms muat sebelum bagian urut')
+  assert.equal(Math.round(plan.cards[1].launchAt), G.DEAL_STAGGER_MS, 'jarak 65 ms tidak dipersempit oleh durasi server')
+  assert.ok(plan.sortAt >= plan.flyMs + G.SHUFFLE_HOLD_MS - 1e-6)
   assert.ok(G.CARD_FLIGHT_MS < C.DEALING_MS - C.SORT_MS)
   assert.equal(plan.total, 52); assert.equal(G.CARDS_PER_HAND * 4, 52)
 })

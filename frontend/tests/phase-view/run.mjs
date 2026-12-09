@@ -73,17 +73,53 @@ t('dealing tanpa game state (game_state belum tiba): tidak error, 13 kartu bawaa
   assert.equal(v.dealing.order.length, 4); assert.equal(v.myHand.visibleCount, 0)
 })
 const ended = G.phaseReducer(G.INITIAL_PHASE, { type: 'GAME_OVER', winnerId: 'r', scores: [], setScores: { me: 10, r: -3, t: 4, l: 8 }, now: 1000 })
-t('ending: WIN di pemenang, kartu terakhir tetap di meja, lane dan jumlah kartu apa adanya, tidak interaktif, tanpa Pass', () => {
+t('ending: WIN di pemenang, kartu terakhir di jalur kursi pemenang (bukan di tengah meja), lane lain apa adanya, tidak interaktif, tanpa Pass', () => {
   const last = { playerId: 'r', combo: combo('AS') }
   const gs = state({ opponents: [{ id: 'r', cardCount: 0 }, { id: 't', cardCount: 5 }, { id: 'l', cardCount: 2 }], myHand: hand(7), table: [{ playerId: 't', combo: combo('9D') }] })
   const v = view(ended, 1500, { gameState: gs, lastPlay: last, passed: ['t'] })
   assert.deepEqual([v.phase, v.winnerId, v.interactive, v.showTimer, v.turn], ['ending', 'r', false, false, null])
-  assert.deepEqual(v.table, { mode: 'cards', top: last })
+  assert.deepEqual(v.table, { mode: 'empty', top: null }); assert.deepEqual(v.seats.r.lane, combo('AS'))
   assert.deepEqual(IDS.map((id) => v.seats[id].isWinner), [false, true, false, false]); assert.deepEqual(stacks(v), [7, 0, 5, 2])
-  assert.deepEqual(v.seats.t.lane, combo('9D')); assert.equal(v.seats.t.passed, false)
+  assert.deepEqual(v.seats.t.lane, combo('9D')); assert.equal(v.seats.t.passed, true, 'tanda Pass tetap tampil selama ending')
   assert.deepEqual(v.myHand, { mode: 'full', visibleCount: 7, sorted: true }); assert.equal(v.scoreboard, null)
 })
-t('ending tanpa kartu terakhir tercatat: meja kosong, tidak error', () => { assert.equal(view(ended, 1500).table.mode, 'empty') })
+t('Pass: tanda tampil saat playing dan ending, hilang di score, countdown, dan dealing', () => {
+  const on = (p) => IDS.map((id) => view(p, 1500, { passed: ['r', 'l'] }).seats[id].passed)
+  assert.deepEqual(on(G.INITIAL_PHASE), [false, true, false, true]); assert.deepEqual(on(ended), [false, true, false, true])
+  for (const p of [G.phaseReducer(ended, { type: 'SCORE', now: 2 }), phaseOf({ type: 'COUNTDOWN' }), phaseOf({ type: 'DEALING', durationMs: 4700, sortMs: 200 })]) assert.deepEqual(on(p), [false, false, false, false], p.phase)
+})
+t('countdown: angka 4-3-2-1 lalu meja kosong 1,2 dtk tanpa angka (fase tetap countdown, tangan dan tumpukan tersembunyi)', () => {
+  const p = phaseOf({ type: 'COUNTDOWN', durationMs: 4000 })
+  assert.deepEqual([0, 1000, 2000, 3000, 3999].map((ms) => view(p, 1000 + ms).countdownDigit), [4, 3, 2, 1, 1])
+  for (const ms of [4000, 4600, 5199]) { const v = view(p, 1000 + ms); assert.deepEqual([v.phase, v.countdownDigit, v.table.mode, v.myHand.mode], ['countdown', null, 'empty', 'hidden'], `t=${ms}`); assert.deepEqual(stacks(v), [0, 0, 0, 0]) }
+})
+t('score: angka papan skor naik dari total sebelum game ini ke total sekarang (shown), peringkat tetap menurut total akhir', () => {
+  const o = G.phaseReducer(G.INITIAL_PHASE, { type: 'GAME_OVER', winnerId: 'r', scores: [{ id: 'r', score: -3 }, { id: 'me', score: 10 }, { id: 't', score: 4 }, { id: 'l', score: 8 }], setScores: { me: 12, r: -3, t: 4, l: 8 }, now: 1000 })
+  const s = G.phaseReducer(o, { type: 'SCORE', now: 5000 })
+  const rows = (ms) => view(s, 5000 + ms).scoreboard
+  assert.deepEqual(rows(0).map((r) => [r.id, r.shown]), [['r', 0], ['t', 0], ['l', 0], ['me', 2]])           // before: total − this game's score
+  assert.deepEqual(rows(1100).map((r) => r.shown), [0, 0, 0, 2]); assert.deepEqual(rows(4000).map((r) => [r.id, r.shown, r.total]), [['r', -3, -3], ['t', 4, 4], ['l', 8, 8], ['me', 12, 12]])
+  const mid = rows(2000).find((r) => r.id === 'me').shown; assert.ok(mid > 2 && mid < 12, String(mid))
+  assert.deepEqual(rows(0).map((r) => r.rank), [1, 2, 3, 4])
+})
+t('ending tanpa kartu terakhir tercatat: meja kosong dan tanpa jalur pemenang, tidak error', () => { const v = view(ended, 1500); assert.equal(v.table.mode, 'empty'); assert.equal(v.seats.r.lane, null) })
+t('ending: jalur kartu terakhir hanya sampai papan skor muncul (fase score tanpa jalur)', () => {
+  const last = { playerId: 'r', combo: combo('AS') }
+  assert.deepEqual(view(ended, 1500, { lastPlay: last }).seats.r.lane, combo('AS'))
+  assert.equal(view(G.phaseReducer(ended, { type: 'SCORE', now: 3500 }), 4000, { lastPlay: last }).seats.r.lane, null)
+})
+t('ending: data basi dikoreksi — game_state tertahan masih menghitung kartu kemenangan, tapi pemenang tidak punya kartu (lawan maupun saya)', () => {
+  const stale = state({ opponents: [{ id: 'r', cardCount: 2 }, { id: 't', cardCount: 5 }, { id: 'l', cardCount: 2 }], myHand: hand(4) })
+  const opp = view(ended, 1500, { gameState: stale })                    // r won
+  assert.deepEqual(IDS.map((id) => opp.seats[id].shownCards), [4, 0, 5, 2]); assert.equal(opp.myHand.mode, 'full')
+  const mine = view(G.phaseReducer(G.INITIAL_PHASE, { type: 'GAME_OVER', winnerId: 'me', now: 1000 }), 1500, { gameState: stale })
+  assert.deepEqual(IDS.map((id) => mine.seats[id].shownCards), [0, 2, 5, 2]); assert.deepEqual(mine.myHand, { mode: 'hidden', visibleCount: 0, sorted: true })
+})
+t('dealing: setelah kartu terakhir mendarat tangan lengkap tapi tetap acak sampai (durasi − sortMs); lalu urut', () => {
+  const p = phaseOf({ type: 'DEALING', durationMs: 5000, sortMs: 1000 })
+  for (const ms of [3300, 3900]) { const v = view(p, 1000 + ms); assert.deepEqual([v.myHand.mode, v.myHand.visibleCount, v.dealing.sorted, v.dealing.inFlight.length], ['partial', 13, false, 0], `t=${ms}`) }
+  assert.deepEqual(view(p, 1000 + 4000).myHand, { mode: 'full', visibleCount: 13, sorted: true })
+})
 t('score: papan skor sementara terurut dengan label hadiah; tangan dan tumpukan hilang; pemenang tetap bertanda; final dibawa', () => {
   const s = G.phaseReducer(G.phaseReducer(ended, { type: 'SCORE', now: 3500 }), { type: 'SET_OVER' })
   const v = view(s, 4000)
