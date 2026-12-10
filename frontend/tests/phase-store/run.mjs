@@ -138,6 +138,33 @@ t('COUNTDOWN set baru membersihkan final', () => {
   s.fire('game_countdown', { gameNumber: 1, durationMs: 3000 }); assert.equal(st().phase.final, false)
 })
 
+// ── lanes (the combo each player last played, near their seat) ──
+t('lanes: cards_played memasang jalur pemainnya; kartu lama pemain lain tetap', () => {
+  s.fire('session_restored', snap(game())); const c1 = { type: 'single', cards: [{ id: '5D' }] }, c2 = { type: 'single', cards: [{ id: '6C' }] }
+  s.fire('cards_played', { playerId: 'u2', combo: c1 }); s.fire('cards_played', { playerId: 'u3', combo: c2 })
+  assert.deepEqual(st().lanes, { u2: c1, u3: c2 })
+})
+t('lanes: turn_changed membersihkan jalur pemilik giliran seketika (jalur lain tetap); giliran tanpa jalur tidak mengubah state', () => {
+  const before = st().lanes; s.fire('turn_changed', { currentTurn: 'u3' })
+  assert.deepEqual(Object.keys(st().lanes), ['u2']); assert.equal(st().currentTurn, 'u3')
+  const now2 = st().lanes; s.fire('turn_changed', { currentTurn: 'u4' }); assert.equal(st().lanes, now2, 'objek sama')
+  assert.notEqual(before, st().lanes)
+})
+t('lanes: pemain yang main lagi mengganti jalurnya; pemain yang pass tidak memunculkan jalur lamanya lagi', () => {
+  const c3 = { type: 'single', cards: [{ id: '9S' }] }; s.fire('cards_played', { playerId: 'u2', combo: c3 }); assert.deepEqual(st().lanes.u2, c3)
+  s.fire('turn_changed', { currentTurn: 'u2' }); s.fire('player_skipped', { playerId: 'u2' }); s.fire('turn_changed', { currentTurn: 'u3' })
+  assert.equal(st().lanes.u2, undefined)
+})
+t('lanes: rally_ended dan game_started mengosongkan semua jalur', () => {
+  s.fire('cards_played', { playerId: 'u4', combo: { type: 'single', cards: [{ id: '2S' }] } }); s.fire('rally_ended', {}); assert.deepEqual(st().lanes, {})
+  s.fire('cards_played', { playerId: 'u4', combo: { type: 'single', cards: [{ id: '2S' }] } }); s.fire('game_started', { gameNumber: 9, currentTurn: 'u1' }); assert.deepEqual(st().lanes, {})
+})
+t('lanes: session_restored membangun jalur dari meja server (kecuali pemilik giliran); reset ruang mengosongkannya', () => {
+  const table = [{ playerId: 'u2', combo: { type: 'single', cards: [{ id: '5D' }] } }, { playerId: 'u3', combo: { type: 'single', cards: [{ id: '7C' }] } }]
+  s.fire('session_restored', snap(game({ table, currentTurn: 'u3' }))); assert.deepEqual(Object.keys(st().lanes), ['u2'])
+  st().clearRoomState(); assert.deepEqual(st().lanes, {})
+})
+
 // ── resets ──
 const dirty = () => { s.fire('game_over', over); s.fire('game_state', snap(game())); s.fire('player_skipped', { playerId: 'u2' }); s.fire('cards_played', { playerId: 'u2', combo: { cards: [] } }) }
 const clean = () => { assert.equal(st().phase, G.INITIAL_PHASE); assert.equal(st().pendingGameState, null); assert.deepEqual(st().passed, []); assert.equal(st().lastPlay, null) }

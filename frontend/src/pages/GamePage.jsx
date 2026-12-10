@@ -3,18 +3,19 @@ import { useNavigate } from 'react-router-dom'
 import { useGameStore } from '../store/gameStore'
 import { emitSocket } from '../hooks/useSocket'
 import GameSyncWaiting from '../components/GameSyncWaiting'
-import { detectCombo, canBeat, sortHand, comboLabel, displayOrder } from '../utils/comboDetector'
+import { detectCombo, canBeat, sortHand, comboLabel } from '../utils/comboDetector'
 import { COMBO_TYPES, listAvailableCombos, activePickOf } from '../utils/comboPicker'
 import { mainDeckIds, isGroupSelected, anchorAbove, canGroupSelection } from '../utils/groupChain'
 import { INITIAL_UI, syncUi, reduceHandUi } from '../utils/handUi'
 import { computeLayout, seatSides, orderOpponents, turnRingPct } from '../utils/gameLayout'
+import { laneCardSize, laneCenter, stackSize, stackBox, avatarCenter, nameMaxWidth } from '../utils/tableLayout'
 import { getProfile, playerName, betLabel } from '../utils/profile'
 import { toastMsg } from '../utils/gameToast'
 import { dealtHand } from '../utils/gamePhase'
 import { deriveView, phaseStatusText } from '../utils/phaseView'
 import {
   T, TableSurface, PlayerSeat, MyBadge, PlayingCard, DetectorPills, ClearButton, PlayButton, RoundButton, BetBadge, InfoPanel,
-  PhaseStyles, CountdownDigit, DealingLayer, SeatLane, Scoreboard,
+  PhaseStyles, CountdownDigit, DealingLayer, SeatLane, Scoreboard, CardStack,
 } from '../components/game/ui'
 
 /* ── palette (hanya untuk tombol GROUP/UNGROUP; tema meja ada di components/game/ui.jsx) ── */
@@ -23,7 +24,7 @@ const C = { deep:'#0f3460', accent:'#e94560', border:'#1a4a7a' }
 export default function GamePage() {
   const navigate = useNavigate()
   const { user, roomCode, gameState, currentTurn, selectedIds,
-          setSelection, events, roomInfo, connected, setError, error, clearError, phase, passed, lastPlay } = useGameStore()
+          setSelection, events, roomInfo, connected, setError, error, clearError, phase, passed, lastPlay, lanes } = useGameStore()
 
   const currentRoomCode = roomCode || roomInfo?.code
   // Display name of another player (real username from the server profiles; 'kamu' for yourself).
@@ -34,7 +35,7 @@ export default function GamePage() {
   const seatOrderIds = (roomInfo?.players || []).map(p => p.id)
   // The first game has no snapshot yet during its countdown: seats come from the room members until game_state arrives.
   const viewState = gameState ?? (seatOrderIds.length ? { myHand: [], opponents: seatOrderIds.filter(id => id !== user?.id).map(id => ({ id, cardCount: 0 })), table: [] } : null)
-  const view = deriveView({ phase, now, gameState: viewState, myId: user?.id, seatOrderIds, passed, lastPlay, currentTurn })
+  const view = deriveView({ phase, now, gameState: viewState, myId: user?.id, seatOrderIds, passed, lastPlay, lanes, currentTurn })
   const interactive = view.interactive && !!gameState        // plays, skips and card taps only while playing
   const myTurn   = interactive && currentTurn === user?.id
   const myHand   = gameState?.myHand ? sortHand(gameState.myHand) : []
@@ -168,9 +169,10 @@ export default function GamePage() {
   const onPick    = (kind) => act({ type: 'detector', available, kind })
   const topSeatH  = L.seatH                                    // tinggi kursi atas; area meja berada di bawahnya
   const status    = phaseStatusText(view, { myId: user?.id, nameOf })
-  const seatPos   = (side) => side === 'left'  ? { left: '3%', top: font * 5 + 12 }
-                           : side === 'right' ? { right: '3%', top: font * 5 + 12 }
-                           :                    { left: '50%', transform: 'translateX(-50%)', top: 10 }
+  // Wide layouts: each avatar is centered on its measured point (utils/tableLayout.js); the block is centered on the avatar.
+  const ringOf    = Math.max(4, Math.round(L.avatar * 0.08))
+  const avatarBox = L.avatar + ringOf * 2
+  const seatPos   = (side) => { const c = avatarCenter(side, vp.w, vp.h); return { left: c.x, top: Math.round(c.y - avatarBox / 2), transform: 'translateX(-50%)' } }
   // Layar sempit: tiga kursi berjajar rata di bawah baris info (tidak saling bertumpuk)
   const seatCol   = (side) => ({ left: 1, top: 2, right: 3 }[side] || 2)
   const compactTop = Math.round(font * 3.4)
@@ -181,9 +183,18 @@ export default function GamePage() {
   if (interactive && combo && tableTop && !beatsTable) hints.push({ text: 'Tidak bisa mengalahkan meja', color: T.gold })
   if (interactive && selected.length > 0 && !combo) hints.push({ text: 'Kombinasi tidak valid', color: T.accent })
 
-  // Where dealt cards fly to, in % of the table area: me at the bottom, opponents by seat.
-  const SIDE_POS = { right: { x:90, y:28 }, top: { x:50, y:6 }, left: { x:10, y:28 } }
-  const dealTargets = { [user?.id]: { x:50, y:104 }, ...Object.fromEntries(opponents.map((op, i) => [op.id, SIDE_POS[sides[i]] || SIDE_POS.top])) }
+  // Table geometry measured from the reference video: lanes (the combo each seat last played), opponent stacks, and where dealt cards fly to.
+  const tableH    = Math.max(120, vp.h - L.bottomH)
+  const topSeatBottom = avatarCenter('top', vp.w, vp.h).y + Math.round(avatarBox / 2 + font * 3.6)   // top seat: avatar, name, score
+  const handTop   = tableH + L.lift + 40                          // y of the top of my cards (the hand zone pads lift + 40 above them)
+  const stackSz   = stackSize(vp.w, vp.h)
+  const laneCard  = compact ? { w: Math.max(32, Math.round(L.card * 0.62)), h: Math.round(Math.max(32, Math.round(L.card * 0.62)) * 1.4) } : laneCardSize(vp.w, vp.h, handTop - topSeatBottom)
+  const compactStack = { w: Math.round(L.avatar * 0.6), faceH: Math.round(L.avatar * 0.44), edge: Math.max(2, Math.round(L.avatar * 0.065)) }
+  const laneAt    = (side, col) => compact
+    ? { x: Math.round(side === 'bottom' ? vp.w / 2 : (col - 0.5) * vp.w / 3), y: Math.round(side === 'bottom' ? handTop - laneCard.h / 2 - 4 : compactTop + 6 + L.seatH + laneCard.h / 2 + 4) }
+    : laneCenter(side, vp.w, vp.h, laneCard, handTop, topSeatBottom)
+  const dealAt    = (side) => { const b = stackBox(side, 13, vp.w, vp.h); return { x: ((b.left + b.width / 2) / vp.w) * 100, y: 0, dy: Math.round(b.top + b.height / 2) } }
+  const dealTargets = { [user?.id]: { x:50, y:104 }, ...Object.fromEntries(opponents.map((op, i) => [op.id, dealAt(sides[i] || 'top')])) }
   // My own cards fly face up into their slot of the hand (left to right); the slot is where the sorted-width row will hold it.
   const dealtMine = view.dealing ? dealtHand(myHand, gameNumber) : []
   const handW = L.card + Math.max(0, myHand.length - 1) * Math.round(L.card * L.step)
@@ -191,7 +202,8 @@ export default function GamePage() {
     ...c, card: dealtMine[c.index], cardW: L.card,
     to: { x: 50, y: 100, dx: Math.round(-handW / 2 + L.card / 2 + c.index * L.card * L.step), dy: Math.round(L.bottomH * 0.5) },
   })
-  const myLane = view.seats[user?.id]?.lane && view.seats[user?.id].lane !== view.table.top?.combo ? view.seats[user?.id].lane : null
+  const laneLabel = (id, combo) => `${comboLabel(combo)} oleh ${nameOf(id)}`
+  const myLane = view.seats[user?.id]?.lane || null
 
   const detector = <DetectorPills types={detectorTypes} activePick={activePick} available={available} onPick={onPick} compact={compact} font={font + 1} maxHeight={compact ? undefined : L.detectorMaxH} />
   const clear    = <ClearButton onClick={resetSel} disabled={selIds.length === 0} font={font + 1} />
@@ -236,11 +248,6 @@ export default function GamePage() {
           const profile = getProfile(op.id, undefined, roomInfo?.profiles)
           const side = sides[i]
           const seat = view.seats[op.id] || {}
-          // A lane that is the very cards lying on the table is not drawn twice.
-          const lane = seat.lane && seat.lane !== view.table.top?.combo ? seat.lane : null
-          const laneW = Math.max(24, Math.round(L.table * 0.5))
-          const lanePos = compact || side === 'top' ? { top:'100%', left:'50%', transform:'translateX(-50%)', marginTop:4 }
-                        : side === 'left' ? { left:'100%', top:Math.round(font * 2), marginLeft:8 } : { right:'100%', top:Math.round(font * 2), marginRight:8 }
           return (
             <div key={op.id} style={compact
               ? { position:'absolute', zIndex:2, top:compactTop + 6, left:`${(seatCol(side) - 1) * 33.333}%`, width:'33.333%', display:'flex', justifyContent:'center' }
@@ -249,11 +256,25 @@ export default function GamePage() {
                 side={side} profile={profile} cardCount={seat.shownCards ?? op.cardCount} score={setScores[op.id]}
                 active={view.turn === op.id} ringPct={ringPct} timeLeft={timeLeft} passed={seat.passed} winner={seat.isWinner}
                 connected={connectedOf[op.id] !== false} size={compact ? Math.round(L.avatar * 0.9) : L.avatar} font={font} compact={compact}
+                stackSize={compact ? compactStack : undefined} nameMax={compact ? undefined : nameMaxWidth(side, vp.w, vp.h, L.avatar, laneCard)}
               />
-              <SeatLane combo={lane} w={laneW} style={lanePos} />
             </div>
           )
         })}
+
+        {/* Opponent stacks (wide layouts) at their measured spots; the narrow layout keeps them inside the seat */}
+        {!compact && opponents.map((op, i) => {
+          const seat = view.seats[op.id] || {}, side = sides[i], box = stackBox(side, seat.shownCards, vp.w, vp.h)
+          return box && <CardStack key={`stack-${op.id}`} count={seat.shownCards} size={stackSz} horizontal={side === 'top'} thickness={box.height}
+            style={{ position:'absolute', left:box.left, top:box.top, zIndex:1 }} />
+        })}
+
+        {/* One lane per seat: the combo that player last played, near their seat (cleared when their turn starts) */}
+        {opponents.map((op, i) => {
+          const lane = view.seats[op.id]?.lane
+          return lane && <SeatLane key={`lane-${op.id}`} combo={lane} side={sides[i] || 'top'} card={laneCard} center={laneAt(sides[i] || 'top', seatCol(sides[i] || 'top'))} upright={compact} label={laneLabel(op.id, lane)} />
+        })}
+        {myLane && <SeatLane combo={myLane} side="bottom" card={laneCard} center={laneAt('bottom')} label={laneLabel(user?.id, myLane)} />}
 
         {/* Umpan balik seleksi di dasar area meja, tepat di atas tangan */}
         {hints.length > 0 && (
@@ -269,17 +290,7 @@ export default function GamePage() {
         }}>
           {view.countdownDigit != null ? (
             <CountdownDigit digit={view.countdownDigit} size={Math.round(Math.min(vp.h * 0.2, 96))} />
-          ) : view.table.top ? (
-            <>
-              <div style={{ display:'flex', justifyContent:'center', paddingRight:Math.round(L.table * 0.26) }}>
-                {displayOrder(view.table.top.combo).map((c, i) => <PlayingCard key={c.id} card={c} w={L.table} step={0.74} overlap={i > 0} />)}
-              </div>
-              <div style={{ display:'flex', gap:8, alignItems:'center', fontSize:font, color:T.text, background:T.glass, border:`1px solid ${T.glassBorder}`, borderRadius:999, padding:'3px 14px' }}>
-                <b style={{ color:T.gold }}>{comboLabel(view.table.top.combo)}</b>
-                <span style={{ color:T.muted }}>oleh {nameOf(view.table.top.playerId)}</span>
-              </div>
-            </>
-          ) : view.phase === 'playing' ? (
+          ) : view.phase === 'playing' && !view.anyLane ? (
             <div style={{ color:'rgba(210,232,255,0.8)', fontSize:Math.round(font * 1.2), fontWeight:600, textShadow:'0 1px 6px rgba(0,0,0,0.5)' }}>
               {myTurn ? 'Meja kosong — main bebas' : 'Meja kosong'}
             </div>
@@ -296,8 +307,6 @@ export default function GamePage() {
           </div>
         )}
 
-        {/* Jalur kartu terakhir saya (bila bukan kartu yang sedang di meja) */}
-        {myLane && <SeatLane combo={myLane} w={Math.max(24, Math.round(L.table * 0.5))} style={{ left:'50%', bottom:Math.round(font * 3.4), transform:'translateX(-50%)' }} />}
       </div>
 
       {/* Zona tangan: [Combo Detector + CLEAR + taruhan] [dek utama | grup] [SKIP, PLAY, HINT] + profil pemain utama */}

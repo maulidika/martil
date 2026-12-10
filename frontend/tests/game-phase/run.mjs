@@ -242,6 +242,13 @@ t('nextPassed murni: tidak mengubah array lama', () => {
 
 // ── lanes ──
 const mk = (...ids) => ({ type: ids.length === 1 ? 'single' : 'pair', cards: ids.map((id) => ({ id })) })
+t('lanesFromTable: kombinasi terakhir tiap pemain di rally; pemilik giliran tidak punya jalur; meja kosong atau tanpa data → {}', () => {
+  const table = [{ playerId: 'a', combo: mk('3D') }, { playerId: 'b', combo: mk('4D') }, { playerId: 'a', combo: mk('5D') }]
+  assert.deepEqual(L.lanesFromTable(table, 'c'), { a: mk('5D'), b: mk('4D') })
+  assert.deepEqual(L.lanesFromTable(table, 'a'), { b: mk('4D') })
+  assert.deepEqual(L.lanesFromTable([], 'a'), {}); assert.deepEqual(L.lanesFromTable(undefined, null), {})
+  assert.deepEqual(L.lanesFromTable([{ playerId: 'a' }, { combo: mk('3D') }], null), {}, 'entri tanpa pemain atau kombinasi diabaikan')
+})
 t('laneOf: kombinasi TERAKHIR pemain itu di rally ini; null bila belum main / meja kosong / tanpa meja', () => {
   const table = [{ playerId: 'a', combo: mk('3D') }, { playerId: 'b', combo: mk('4D') }, { playerId: 'a', combo: mk('5D') }]
   assert.deepEqual(L.laneOf(table, 'a'), mk('5D')); assert.deepEqual(L.laneOf(table, 'b'), mk('4D'))

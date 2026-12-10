@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { INITIAL_PHASE, phaseReducer, holdsGameState } from '../utils/gamePhase'
-import { nextPassed } from '../utils/lanes'
+import { nextPassed, lanesFromTable } from '../utils/lanes'
 
 // Auth harus disimpan per-tab. localStorage dibagi oleh semua tab pada
 // origin yang sama, sehingga login akun A di tab lain bisa menimpa akun ini.
@@ -17,7 +17,7 @@ const stored = (key, fallback = null) => {
 
 // What the game screen keeps besides the server snapshot (phase between games, a held game_state, Pass marks, the last cards played).
 // Every action that clears the room or the game puts these back too.
-const FRESH_PHASE_STATE = { phase: INITIAL_PHASE, pendingGameState: null, passed: [], lastPlay: null }
+const FRESH_PHASE_STATE = { phase: INITIAL_PHASE, pendingGameState: null, passed: [], lastPlay: null, lanes: {} }
 
 export const useGameStore = create((set, get) => ({
   // ── Auth ────────────────────────────────────────────────────────
@@ -79,6 +79,7 @@ export const useGameStore = create((set, get) => ({
     currentTurn: state.game?.currentTurn ?? null,
     selectedIds: [],
     ...FRESH_PHASE_STATE,
+    lanes: lanesFromTable(state.game?.table, state.game?.currentTurn),
     setResult: (state.view === 'result' || state.status === 'done') ? (state.setResult ?? null) : null,
     restricted: !!state.restricted,
     restrictedModalOpen: false,
@@ -152,6 +153,12 @@ export const useGameStore = create((set, get) => ({
     return passed === s.passed ? {} : { passed }
   }),
   setLastPlay: (lastPlay) => set({ lastPlay }),
+  // Lanes: the combo each player last played near their seat. cards_played sets one, the start of that player's turn clears it (instantly,
+  // like the reference), a rally end or a new game clears all. Rebuilt from the table after a reconnect (applyRestoredSession).
+  lanes: {},
+  setLane: (id, combo) => set((s) => (id == null || !combo ? {} : { lanes: { ...s.lanes, [id]: combo } })),
+  clearLane: (id) => set((s) => (id != null && id in s.lanes ? { lanes: Object.fromEntries(Object.entries(s.lanes).filter(([k]) => k !== id)) } : {})),
+  clearLanes: () => set((s) => (Object.keys(s.lanes).length ? { lanes: {} } : {})),
 
   // ── Card selection ──────────────────────────────────────────────
   selectedIds: [],

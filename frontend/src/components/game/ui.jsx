@@ -5,6 +5,7 @@ import { SUIT_SYM, IS_RED, displayOrder } from '../../utils/comboDetector'
 import { CARD_RATIO } from '../../utils/gameLayout'
 import { formatCoins } from '../../utils/profile'
 import { prizeTone } from '../../utils/prize'
+import { LANE_ROTATION, LANE_STEP, laneExtent } from '../../utils/tableLayout'
 
 export const T = {
   font: "'Segoe UI','Helvetica Neue',Arial,sans-serif",
@@ -112,27 +113,34 @@ export function NamePill({ name, font, maxWidth }) {
 
 /** Sampai jumlah ini (dan di bawahnya) angka pada tumpukan berwarna merah: kartu lawan hampir habis. Diukur dari video acuan (6 biru, 5 merah). */
 export const LOW_CARDS = 5
-/** Lapisan tambahan di bawah kartu teratas: tumpukan menipis seiring kartu dimainkan (13-12 → 3, 11-8 → 2, 7-4 → 1, 3-1 → 0). */
-export const stackLayers = (count) => Math.max(0, Math.min(3, Math.floor(count / 4)))
 
-/** Tumpukan kartu tertutup dengan jumlah kartu yang tersisa; tebalnya mengikuti jumlah, angkanya merah bila hampir habis. */
-export function CardStack({ count, w }) {
-  const h = Math.round(w * 1.4)
-  const layers = stackLayers(count)
+/**
+ * Tumpukan kartu tertutup lawan (ikon dari video acuan): satu kartu teratas berangka, dan tiap kartu berikutnya menambah satu garis tepi
+ * di bawahnya, jadi tumpukan memanjang seiring jumlah kartu dan menyusut saat kartu dimainkan (13 kartu = 24,9% tinggi layar, 1 kartu = 8,2%).
+ * Angka ada di tengah kartu teratas; di 5 kartu ke bawah angka menjadi lencana merah. Kursi atas memakai bentuk yang sama menyamping.
+ * @param {{w:number, faceH:number, edge:number}} size  dari utils/tableLayout.js stackSize()
+ */
+export function CardStack({ count, size, horizontal = false, thickness, style }) {
+  const { w, faceH, edge } = size
   const low = count <= LOW_CARDS
-  const back = {
-    position: 'absolute', left: 0, top: 0, width: w, height: h, borderRadius: Math.round(w * 0.09), boxSizing: 'border-box',
-    background: 'repeating-linear-gradient(0deg, #e8f1fb 0 3px, #bcd3ea 3px 4px)', border: '2px solid #f4f9ff',
-    boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
-  }
+  const edges = Math.max(0, count - 1)
+  const length = faceH + edges * edge
+  const thick = horizontal ? (thickness ?? w) : w
+  const face = horizontal ? { left: 0, top: 0, width: faceH, height: thick } : { left: 0, top: 0, width: thick, height: faceH }
+  const body = horizontal
+    ? { left: faceH - 2, top: 0, width: edges * edge + 2, height: thick, background: `repeating-linear-gradient(90deg, #eef5fd 0 ${Math.max(1, edge - 2)}px, #8db3da ${Math.max(1, edge - 2)}px ${edge}px)` }
+    : { left: 0, top: faceH - 2, width: thick, height: edges * edge + 2, background: `repeating-linear-gradient(180deg, #eef5fd 0 ${Math.max(1, edge - 2)}px, #8db3da ${Math.max(1, edge - 2)}px ${edge}px)` }
+  const shell = { position: 'absolute', boxSizing: 'border-box', borderRadius: Math.max(3, Math.round(Math.min(w, faceH) * 0.1)), border: '2px solid #f4f9ff', boxShadow: '0 2px 6px rgba(0,0,0,0.45)' }
+  const fs = Math.max(11, Math.round(Math.min(faceH * 0.62, w * 0.5)))
   return (
-    <div role="img" aria-label={`${count} kartu`} data-stack-layers={layers} data-low={low ? 'true' : undefined} style={{ position: 'relative', width: w + 4, height: h + 4 + 9, flexShrink: 0 }}>
-      {Array.from({ length: layers }, (_, k) => layers - k).map(o => <div key={o} style={{ ...back, transform: `translateY(${o * 3}px)`, opacity: 0.8 }} />)}
-      <div style={{ ...back }} />
-      <div style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: Math.round(w * 0.1) }}>
+    <div role="img" aria-label={`${count} kartu`} data-stack-edges={edges} data-stack-dir={horizontal ? 'h' : 'v'} data-low={low ? 'true' : undefined}
+      style={{ position: 'relative', width: horizontal ? length : thick, height: horizontal ? thick : length, flexShrink: 0, ...style }}>
+      {edges > 0 && <div style={{ ...shell, ...body, borderTop: horizontal ? shell.border : 'none', borderLeft: horizontal ? 'none' : shell.border, borderRadius: 3 }} />}
+      <div style={{ ...shell, ...face, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(160deg, #dcebfa, #a9c9ea)' }}>
+        <div style={{ position: 'absolute', inset: 3, border: '1px solid rgba(60,120,190,0.45)', borderRadius: 3 }} />
         <span data-count style={low
-          ? { fontFamily: T.font, fontWeight: 900, fontSize: Math.round(w * 0.46), color: '#fff', background: 'radial-gradient(circle at 40% 30%, #ff6a78, #d3202f)', borderRadius: 999, minWidth: Math.round(w * 0.62), textAlign: 'center', padding: '0 4px', lineHeight: 1.3, boxShadow: '0 0 0 2px #ffd3d8 inset, 0 1px 4px rgba(0,0,0,0.5)' }
-          : { fontFamily: T.font, fontWeight: 900, fontSize: Math.round(w * 0.5), color: '#1e63b3', background: 'rgba(255,255,255,0.9)', borderRadius: 6, padding: '0 5px', lineHeight: 1.15, boxShadow: '0 0 0 2px #7fb2e8 inset' }}>{count}</span>
+          ? { position: 'relative', fontFamily: T.font, fontWeight: 900, fontSize: Math.round(fs * 0.9), color: '#fff', background: 'radial-gradient(circle at 40% 30%, #ff6a78, #d3202f)', borderRadius: 999, minWidth: Math.round(fs * 1.5), height: Math.round(fs * 1.5), display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 0 2px #ffd3d8 inset, 0 0 8px 2px rgba(255,60,80,0.55)' }
+          : { position: 'relative', fontFamily: T.font, fontWeight: 900, fontSize: fs, color: '#fff', lineHeight: 1, WebkitTextStroke: '1.5px #1e63b3', paintOrder: 'stroke fill', textShadow: '0 1px 0 #1e63b3' }}>{count}</span>
       </div>
     </div>
   )
@@ -142,10 +150,9 @@ export function CardStack({ count, w }) {
  * Kursi lawan. `side` menentukan orientasi: kartu tertutup berada di sisi luar (dekat tepi layar),
  * sehingga terasa duduk mengelilingi meja.
  */
-export function PlayerSeat({ side, profile, cardCount, score, active, ringPct, timeLeft, connected = true, size, font, compact, passed, winner }) {
-  const stackW = Math.round(size * (compact ? 0.6 : 0.78))
-  // A stack with no cards is not drawn (the winner at 0, or nothing dealt yet); a spacer keeps the seat from jumping around.
-  const stack = cardCount > 0 ? <CardStack count={cardCount} w={stackW} /> : <div aria-hidden data-empty-stack style={{ width: stackW + 4, flexShrink: 0 }} />
+export function PlayerSeat({ side, profile, cardCount, score, active, ringPct, timeLeft, connected = true, size, font, compact, passed, winner, stackSize, nameMax }) {
+  // Wide layouts draw the stack apart from the seat (GamePage puts it at its measured spot); the narrow layout keeps it in the seat.
+  const stack = stackSize && cardCount > 0 ? <CardStack count={cardCount} size={stackSize} horizontal={false} thickness={compact ? stackSize.w : undefined} /> : stackSize ? <div aria-hidden data-empty-stack style={{ width: stackSize.w, flexShrink: 0 }} /> : null
   // Lencana level/koin ada di sisi dalam (menghadap meja), kartu tertutup di sisi luar (dekat tepi layar).
   const chipSide = side === 'left' ? 'right' : 'left'
   const edge = (px) => ({ [chipSide]: -Math.round(px) })
@@ -164,7 +171,7 @@ export function PlayerSeat({ side, profile, cardCount, score, active, ringPct, t
           <span aria-label="sisa waktu" style={{ position: 'absolute', [chipSide === 'right' ? 'left' : 'right']: -Math.round(font * 0.6), bottom: 0, fontFamily: T.font, fontWeight: 800, fontSize: font, color: ringPct <= 33 ? T.accent : '#fff', background: T.glass, borderRadius: 999, padding: '0 6px', border: `1px solid ${T.glassBorder}` }}>{timeLeft}s</span>
         )}
       </div>
-      <NamePill name={profile.name} font={font} maxWidth={Math.round(size * (compact ? 1.5 : 1.9))} />
+      <NamePill name={profile.name} font={font} maxWidth={nameMax ?? Math.round(size * (compact ? 1.5 : 1.9))} />
       {compact && <CoinChip amount={profile.coins} font={Math.round(font * 0.85)} />}
       <span style={{ fontFamily: T.font, fontSize: Math.round(font * 0.85), color: T.muted, minHeight: Math.round(font * 1.1) }}>
         {!connected ? 'terputus' : score != null ? `${score}pt` : ''}
@@ -349,6 +356,7 @@ export function PhaseStyles() {
   return (
     <style>{`
       @keyframes martil-pop { 0% { transform: scale(1.55); opacity: 0 } 25% { opacity: 1 } 100% { transform: scale(1); opacity: 1 } }
+      @keyframes martil-lane-in { 0% { transform: scale(0.7); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
       @keyframes martil-tag { 0% { transform: translateX(-50%) scale(0.6); opacity: 0 } 100% { transform: translateX(-50%) scale(1); opacity: 1 } }
       @media (prefers-reduced-motion: reduce) { [data-anim] { animation: none !important } }
     `}</style>
@@ -429,12 +437,34 @@ export function DealingLayer({ inFlight, targets, cardW, origin = { x: 50, y: 42
   )
 }
 
-/** Jalur kartu di dekat kursi: kombinasi terakhir pemain itu di rally ini (kecil, bertumpuk). */
-export function SeatLane({ combo, w, style }) {
+/**
+ * Jalur kartu: kombinasi terakhir pemain itu, digambar di dekat kursinya pada titik tetap (tidak ada tumpukan tunggal di tengah meja).
+ * Kartu menghadap pemiliknya (kiri diputar 90 derajat, kanan -90, atas 180, saya tegak); kartu kombinasi bertumpuk sebesar LANE_STEP.
+ * @param {{x:number, y:number}} center  titik tengah jalur dalam px (relatif ke area meja)
+ * @param {{w:number, h:number}} card  ukuran satu kartu tegak
+ */
+export function SeatLane({ combo, side, card, center, upright = false, label }) {
   if (!combo?.cards?.length) return null
+  const cards = displayOrder(combo), n = cards.length
+  const sideways = !upright && (side === 'left' || side === 'right')
+  const rot = upright ? 0 : LANE_ROTATION[side] ?? 0
+  const step = Math.round(card.w * LANE_STEP)
+  const ext = laneExtent(sideways ? side : 'bottom', n, card)
   return (
-    <div data-testid="lane" style={{ position: 'absolute', display: 'flex', zIndex: 1, pointerEvents: 'none', ...style }}>
-      {displayOrder(combo).map((c, i) => <PlayingCard key={c.id} card={c} w={w} step={0.6} overlap={i > 0} />)}
+    <div data-testid="lane" data-lane-side={side} role="img" aria-label={label} key={cards.map(c => c.id).join(',')} data-anim style={{
+      position: 'absolute', zIndex: 3, pointerEvents: 'none', left: Math.round(center.x - ext.w / 2), top: Math.round(center.y - ext.h / 2), width: ext.w, height: ext.h,
+      animation: 'martil-lane-in 0.28s ease-out',
+    }}>
+      {cards.map((c, i) => {
+        const pos = sideways ? { left: 0, top: i * step, width: card.h, height: card.w } : { left: (rot === 180 ? n - 1 - i : i) * step, top: 0, width: card.w, height: card.h }
+        return (
+          <div key={c.id} style={{ position: 'absolute', ...pos }}>
+            <div style={{ position: 'absolute', left: '50%', top: '50%', width: card.w, height: card.h, transform: `translate(-50%,-50%) rotate(${rot}deg)` }}>
+              <PlayingCard card={c} w={card.w} />
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }

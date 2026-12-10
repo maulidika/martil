@@ -14,9 +14,11 @@ import { laneOf, shownCardCount } from './lanes'
  * @param {string[]} a.seatOrderIds Room seat order
  * @param {string[]} a.passed       players with a Pass mark
  * @param {{playerId:string, combo:object}|null} a.lastPlay  last cards_played of the game that just ended
+ * @param {Object<string, object>|null} a.lanes  each player's lane: the combo they last played near their seat (the store keeps it from the events;
+ *   when absent it is read from the game state's table). A lane is cleared when its owner's turn starts.
  * @param {string|null} a.currentTurn
  */
-export function deriveView({ phase, now, gameState, myId, seatOrderIds = [], passed = [], lastPlay = null, currentTurn = null }) {
+export function deriveView({ phase, now, gameState, myId, seatOrderIds = [], passed = [], lastPlay = null, lanes = null, currentTurn = null }) {
   const name = phase?.phase || 'playing'
   const elapsed = Math.max(0, (now ?? 0) - (phase?.at ?? 0))
   const hand = gameState?.myHand || []
@@ -45,15 +47,16 @@ export function deriveView({ phase, now, gameState, myId, seatOrderIds = [], pas
     seats[id] = {
       shownCards: shownCardCount({ phase: name, cardCount, dealt: dealt?.[id] ?? 0 }),
       passed: (name === 'playing' || name === 'ending') && passed.includes(id),      // marks stay until the scoreboard
-      lane: name === 'playing' ? laneOf(gameState?.table, id)
-        : name === 'ending' ? (lastPlay?.playerId === id ? lastPlay.combo || null : laneOf(gameState?.table, id)) : null,
+      lane: name === 'playing' ? (id === currentTurn ? null : lanes ? lanes[id] || null : laneOf(gameState?.table, id))
+        : name === 'ending' ? (lanes?.[id] || (lastPlay?.playerId === id ? lastPlay.combo || null : lanes ? null : laneOf(gameState?.table, id))) : null,
       isWinner: winnerId === id,
     }
   }
 
   const playing = name === 'playing'
-  const table = playing && gameState?.table?.length ? { mode: 'cards', top: gameState.table[gameState.table.length - 1] }
-    : { mode: 'empty', top: null }
+  // There is no single pile in the middle: every combo lies in the lane of the seat that played it (seats[id].lane). `anyLane` tells
+  // the page that the table is bare (a new rally), when it may say so.
+  const anyLane = Object.values(seats).some((s) => s.lane)
 
   return {
     phase: name,
@@ -63,7 +66,7 @@ export function deriveView({ phase, now, gameState, myId, seatOrderIds = [], pas
     winnerId,
     final: !!phase?.final,
     scoreboard: name === 'score' ? interimStandings(phase.over, seatIds).map((r) => ({ ...r, shown: countedTotal(r, elapsed) })) : null,
-    table,
+    anyLane,
     myHand,
     dealing: plan ? { order: plan.order, dealt, inFlight: cardsInFlight(plan, elapsed), sorted, flyMs: plan.flyMs } : null,
     seats,

@@ -73,6 +73,7 @@ const DEFAULT_SUITES = [
   fe('phase-store', ['node', 'tests/phase-store/main.mjs']),
   fe('phase-view', ['node', 'tests/phase-view/run.mjs']),
   fe('parity', ['node', 'tests/parity/run.mjs']),
+  fe('table-layout', ['node', 'tests/table-layout/run.mjs']),
   feBash('combo-ui'),
   feBash('kick-ui'),
   feBash('lobby-ui'),

@@ -17,6 +17,17 @@ export function nextPassed(passed, event) {
   return list
 }
 
+/**
+ * Lanes as they are right after a reconnect (no events seen): each player's last play in the current rally, except the player whose
+ * turn it is (their lane is cleared when their turn starts, so it never shows while they are to play). { [playerId]: combo }
+ */
+export function lanesFromTable(table, currentTurn) {
+  const out = {}
+  for (const e of table || []) if (e?.playerId && e.combo) out[e.playerId] = e.combo
+  if (currentTurn != null) delete out[currentTurn]
+  return out
+}
+
 /** The combo `playerId` played last in the current rally (from the public table), or null. The table is emptied by the server when a rally ends. */
 export function laneOf(table, playerId) {
   for (let i = (table?.length || 0) - 1; i >= 0; i--) if (table[i].playerId === playerId) return table[i].combo || null

@@ -217,17 +217,20 @@ export function useSocket() {
       st.dispatchPhase({ type: 'STARTED', gameNumber: data.gameNumber })
       st.markPass({ type: 'game_started' })
       st.setLastPlay(null)
+      st.clearLanes()
       setCurrentTurn(data.currentTurn)
       navigate('/game')
     })
 
     s.on('turn_changed', ({ currentTurn }) => {
       setCurrentTurn(currentTurn)
+      useGameStore.getState().clearLane(currentTurn)       // the lane of the player whose turn starts is cleared at once
     })
 
     s.on('cards_played', (d) => {
       pushEvent({ type: 'cards_played', ...d })
       useGameStore.getState().setLastPlay({ playerId: d.playerId, combo: d.combo })
+      useGameStore.getState().setLane(d.playerId, d.combo)
     })
     s.on('player_skipped', (d) => {
       pushEvent({ type: 'player_skipped', ...d })
@@ -240,6 +243,7 @@ export function useSocket() {
     s.on('rally_ended', (d) => {
       pushEvent({ type: 'rally_ended', ...d })
       useGameStore.getState().markPass({ type: 'rally_ended' })
+      useGameStore.getState().clearLanes()
     })
     s.on('player_disconnected',  (d) => pushEvent({ type: 'player_disconnected', ...d }))
     s.on('player_reconnected',   (d) => pushEvent({ type: 'player_reconnected', ...d }))

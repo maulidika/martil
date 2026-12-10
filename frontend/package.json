@@ -14,7 +14,8 @@
     "test:game-phase": "node tests/game-phase/run.mjs",
     "test:phase-store": "node tests/phase-store/main.mjs",
     "test:phase-view": "node tests/phase-view/run.mjs",
-    "test:parity": "node tests/parity/run.mjs"
+    "test:parity": "node tests/parity/run.mjs",
+    "test:table-layout": "node tests/table-layout/run.mjs"
   },
   "dependencies": {
     "react": "^18.2.0",
